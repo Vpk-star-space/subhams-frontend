@@ -1735,7 +1735,7 @@ function App() {
           <a href="https://agent.subhamsnetworks.in/" target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px 24px", background: "#10b981", color: "white", borderRadius: "12px", textDecoration: "none", fontWeight: "700", boxShadow: "0 4px 12px rgba(16, 185, 129, 0.3)", transition: "all 0.2s ease" }}><ExternalLink size={18} /> Subhams Xerox</a>
         </div>
         
-        <a href="mailto:pavanvenkat63@gmail.com" style={{ marginTop: "5px", display: "flex", alignItems: "center", gap: "8px", padding: "10px 20px", background: "white", color: "#475569", borderRadius: "12px", textDecoration: "none", fontWeight: "700", border: "1px solid #cbd5e1", boxShadow: "0 2px 4px rgba(0,0,0,0.02)", transition: "all 0.2s ease" }}><Mail size={16} color="#f59e0b" /> pavanvenkat63@gmail.com</a>
+         <a href="https://subhamsnetworks.in/" target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px 24px", background: "#10b981", color: "white", borderRadius: "12px", textDecoration: "none", fontWeight: "700", boxShadow: "0 4px 12px rgba(16, 185, 129, 0.3)", transition: "all 0.2s ease" }}><ExternalLink size={18} /> Subhams Networks </a>
         
         <p style={{ margin: "20px 0 0 0", fontSize: "13px", color: "#94a3b8", fontWeight: "500" }}>© {new Date().getFullYear()} Subhams PMMS. All Rights Reserved.</p>
         
