@@ -18,8 +18,8 @@ import {
 
 import AdminCommandCenter from "./components/AdminCommandCenter";
 
-const isMaintenanceMode = false;
-const targetRestoreTime = "02-06-2026 at 10:00 AM";
+const isMaintenanceMode = true;
+const targetRestoreTime = "28-11-2026 at 05:00 PM";
 const API = process.env.REACT_APP_BACKEND_URL || "http://localhost:5000/api";
 const PUBLIC_VAPID_KEY = process.env.REACT_APP_VAPID_PUBLIC_KEY || "YOUR_PUBLIC_VAPID_PUBLIC_KEY_HERE";
 
