@@ -29,7 +29,14 @@ const ENTRY_CATEGORIES = [
   { value: "Other", key: "other" },
 ];
 
-const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy = false }) => {
+const VoiceAssistantModal = ({
+  open,
+  onClose,
+  language = "en",
+  onSaveEntry,
+  onTrackFeature,
+  busy = false,
+}) => {
   const [voiceLanguage, setVoiceLanguage] = useState(language);
   const [isListening, setIsListening] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -39,6 +46,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
   const [error, setError] = useState("");
   const [entryType, setEntryType] = useState("");
   const [typeInferred, setTypeInferred] = useState(false);
+  const [wasEdited, setWasEdited] = useState(false);
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Other");
   const [date, setDate] = useState(toISTDateKey());
@@ -61,6 +69,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     setError("");
     setEntryType("");
     setTypeInferred(false);
+    setWasEdited(false);
     setAmount("");
     setCategory("Other");
     setDate(toISTDateKey());
@@ -114,6 +123,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
   const clearEntryDraft = () => {
     setEntryType("");
     setTypeInferred(false);
+    setWasEdited(false);
     setAmount("");
     setCategory("Other");
     setDate(toISTDateKey());
@@ -127,6 +137,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     setHeardText(transcript);
     setInputText(transcript);
     setError("");
+    setWasEdited(false);
     if (!transcript) {
       clearEntryDraft();
       setIntent("unknown");
@@ -289,6 +300,9 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     const title = remark && (normalizedCategory === "Other" || entryType === "pending")
       ? remark
       : translateCategory(voiceLanguage, normalizedCategory);
+    const langCode = voiceLanguage === "te" ? "te" : "en";
+    const entrySource = `add_tx_voice_${langCode}_${wasEdited ? "edited" : "perfect"}`;
+
     let saved;
     try {
       saved = await onSaveEntry(entryType, {
@@ -298,6 +312,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
         date: date || toISTDateKey(),
         remark: remark.trim().slice(0, 80),
         forceCreate: true,
+        entrySource,
       });
     } catch (saveError) {
       console.error("Could not save the voice entry.", saveError);
@@ -305,7 +320,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
       speak(t("voiceSaveFailed"));
       return;
     }
-    if (saved?.ok) {
+    if (saved === true || saved?.ok) {
       clearEntryDraft();
       setInputText("");
       setHeardText("");
@@ -318,6 +333,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
   };
 
   const speakAgain = () => {
+    if (heardText) onTrackFeature?.("voice_retry");
     clearEntryDraft();
     setInputText("");
     setHeardText("");
@@ -423,6 +439,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
                     onClick={() => {
                       setEntryType(option.value);
                       setTypeInferred(false);
+                      setWasEdited(true);
                     }}
                   >
                     {t(option.value)}
@@ -432,12 +449,31 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
               <div className="voice-modal-preview-grid">
                 <label>
                   <span>{t("voiceAmount")}</span>
-                  <span className="voice-modal-amount-input"><b>₹</b><input type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></span>
+                  <span className="voice-modal-amount-input">
+                    <b>₹</b>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={amount}
+                      onChange={(event) => {
+                        setAmount(event.target.value);
+                        setWasEdited(true);
+                      }}
+                    />
+                  </span>
                   {Number(amount) > 0 && <small>{amountInWords(amount, voiceLanguage)}</small>}
                 </label>
                 <label>
                   <span>{t("voiceCategory")}</span>
-                  <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                  <select
+                    value={category}
+                    onChange={(event) => {
+                      setCategory(event.target.value);
+                      setWasEdited(true);
+                    }}
+                  >
                     {ENTRY_CATEGORIES.map((option) => (
                       <option key={option.value} value={option.value}>{translateCategory(voiceLanguage, option.value)}</option>
                     ))}
@@ -445,11 +481,26 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
                 </label>
                 <label>
                   <span>{t("voiceDate")}</span>
-                  <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(event) => {
+                      setDate(event.target.value);
+                      setWasEdited(true);
+                    }}
+                  />
                 </label>
                 <label className="voice-modal-note">
                   <span>{t("voiceNote")}</span>
-                  <input value={remark} maxLength={80} onChange={(event) => setRemark(event.target.value)} placeholder={t("shortNoteOptional")} />
+                  <input
+                    value={remark}
+                    maxLength={80}
+                    onChange={(event) => {
+                      setRemark(event.target.value);
+                      setWasEdited(true);
+                    }}
+                    placeholder={t("shortNoteOptional")}
+                  />
                 </label>
               </div>
               <div className="voice-modal-entry-actions">

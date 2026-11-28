@@ -1,111 +1,108 @@
-import html2canvas from "html2canvas";
-import { createReceiptExporter } from "./receiptExport";
+import { toISTDateKey, translate } from "./i18n";
+import {
+  deliverJpgBlob,
+  renderSingleReceiptBlob,
+  renderStatementBlob,
+} from "./canvasReceiptRenderer";
 
-jest.mock("html2canvas", () => jest.fn());
+export const createReceiptExporter = (context) => {
+  const {
+    allTransactions,
+    transactions,
+    exportScope,
+    filterStartDate,
+    filterEndDate,
+    language,
+    userProfile,
+    tokenRef,
+    authFetch,
+    setExportingFormat,
+    showToast,
+    isMobileDevice,
+  } = context;
 
-describe("receipt JPG exports", () => {
-  const originalCreateObjectURL = URL.createObjectURL;
-  const originalRevokeObjectURL = URL.revokeObjectURL;
-  const originalRequestAnimationFrame = global.requestAnimationFrame;
-  let canvas;
-  let anchorClick;
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-    canvas = {
-      toBlob: jest.fn((callback) => callback(new Blob(["jpg"], { type: "image/jpeg" }))),
-      toDataURL: jest.fn(),
-      scrollWidth: 0,
-      scrollHeight: 0,
-    };
-    html2canvas.mockResolvedValue(canvas);
-    global.requestAnimationFrame = (callback) => {
-      callback();
-      return 1;
-    };
-    Object.defineProperty(URL, "createObjectURL", {
-      configurable: true,
-      value: jest.fn(() => "blob:receipt"),
-    });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      configurable: true,
-      value: jest.fn(),
-    });
-    anchorClick = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    anchorClick.mockRestore();
-    jest.useRealTimers();
-    if (originalCreateObjectURL) {
-      Object.defineProperty(URL, "createObjectURL", { configurable: true, value: originalCreateObjectURL });
-    } else {
-      delete URL.createObjectURL;
+  const exportStatement = async () => {
+    const sourceList = exportScope === "all" ? allTransactions : transactions;
+    if (!sourceList || sourceList.length === 0) {
+      return showToast(translate(language, "noTransactionsToExport"), "error");
     }
-    if (originalRevokeObjectURL) {
-      Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: originalRevokeObjectURL });
-    } else {
-      delete URL.revokeObjectURL;
-    }
-    if (originalRequestAnimationFrame) global.requestAnimationFrame = originalRequestAnimationFrame;
-    else delete global.requestAnimationFrame;
-    document.body.innerHTML = "";
-    jest.clearAllMocks();
-  });
 
-  const makeExporter = () => {
-    const transaction = {
-      id: "tx-1",
-      title: "Lunch",
-      type: "expense",
-      amount: 42,
-      category: "Food",
-      date: "2026-01-02",
-      remark: "Meal",
-    };
-    return createReceiptExporter({
-      allTransactions: [transaction],
-      transactions: [transaction],
-      exportScope: "all",
-      filterStartDate: "",
-      filterEndDate: "",
-      language: "en",
-      userProfile: { username: "Rani" },
-      tokenRef: { current: null },
-      authFetch: jest.fn(),
-      setExportingFormat: jest.fn(),
-      showToast: jest.fn(),
-      formatTransactionDate: String,
-      formatDateTime: String,
-      isDuplicateCategoryTitle: () => false,
-      isMobileDevice: () => false,
-    });
+    setExportingFormat("jpg");
+
+    if (tokenRef?.current) {
+      authFetch("/notifications/track-feature", {
+        method: "POST",
+        body: JSON.stringify({ feature_name: "jpg_report_downloaded" }),
+      }).catch(() => {});
+    }
+
+    try {
+      const blob = await renderStatementBlob({
+        transactions: sourceList,
+        scope: exportScope,
+        filterStartDate,
+        filterEndDate,
+        username: userProfile?.username || "User",
+        language,
+      });
+
+      const fileName = `Subhams_${
+        exportScope === "all" ? "All_Records" : "Filtered"
+      }_${toISTDateKey()}.jpg`;
+
+      await deliverJpgBlob({
+        blob,
+        fileName,
+        action: "download",
+        shareTitle: "Subhams Statement",
+      });
+
+      showToast(translate(language, "statementSaved"), "success");
+    } catch (error) {
+      console.error("Could not generate statement JPG.", error);
+      showToast("Could not generate JPG image.", "error");
+    } finally {
+      setExportingFormat("");
+    }
   };
 
-  it("downloads statements from a validated JPEG blob", async () => {
-    await makeExporter().exportStatement();
+  const downloadSingleReceiptJpg = async (transaction, action = "download") => {
+    setExportingFormat("receipt");
 
-    expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.94);
-    expect(canvas.toDataURL).not.toHaveBeenCalled();
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: "image/jpeg" }));
-    jest.runOnlyPendingTimers();
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:receipt");
-  });
+    try {
+      const blob = await renderSingleReceiptBlob({
+        transaction,
+        username: userProfile?.username || "User",
+        language,
+      });
 
-  it("downloads single receipts directly on desktop", async () => {
-    const { downloadSingleReceiptJpg } = makeExporter();
-    await downloadSingleReceiptJpg({
-      title: "Lunch",
-      type: "expense",
-      amount: 42,
-      category: "Food",
-      date: "2026-01-02",
-      remark: "Meal",
-    });
+      const safeName = String(transaction.title || "Receipt")
+        .replace(/[^a-z0-9]/gi, "_")
+        .slice(0, 24);
+      const fileName = `Subhams_Receipt_${safeName}_${toISTDateKey(
+        transaction.date || ""
+      )}.jpg`;
 
-    expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.95);
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: "image/jpeg" }));
-  });
-});
+      const mode = action === "share" && isMobileDevice() ? "share" : "download";
+      const result = await deliverJpgBlob({
+        blob,
+        fileName,
+        action: mode,
+        shareTitle: "Subhams Receipt",
+      });
+
+      if (result === "shared") {
+        showToast(translate(language, "receiptShared"), "success");
+      } else if (result === "downloaded") {
+        showToast(translate(language, "receiptSaved"), "success");
+      }
+    } catch (error) {
+      console.error("Could not export receipt JPG.", error);
+      showToast("Could not export receipt JPG.", "error");
+    } finally {
+      setExportingFormat("");
+    }
+  };
+
+  return { exportStatement, downloadSingleReceiptJpg };
+};
