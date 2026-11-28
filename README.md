@@ -2,6 +2,16 @@
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 
+## Configuration
+
+Set the administrator account email in an uncommitted `.env.local` file:
+
+```env
+REACT_APP_ADMIN_EMAIL=admin@example.com
+```
+
+Replace the example with the intended administrator account email. Create React App reads `REACT_APP_*` variables at build time.
+
 ## Available Scripts
 
 In the project directory, you can run:
@@ -13,6 +23,10 @@ Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
 
 The page will reload when you make changes.\
 You may also see any lint errors in the console.
+
+## Mobile layout preview
+
+Run `npm start`, then open `http://localhost:3000` in VS Code's Simple Browser. Resize the preview/editor pane to check **360px**, **390px**, and **430px** widths, then widen it to **1280px or more** to check the desktop layout. Confirm that the floating dock remains clear of the last content row and that the page has no horizontal scrollbar.
 
 ### `npm test`
 

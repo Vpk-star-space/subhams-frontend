@@ -1,30 +1,57 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
   BarChart, Bar, XAxis, YAxis, CartesianGrid
 } from "recharts";
 import { GoogleLogin } from "@react-oauth/google";
-import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import {
   Fingerprint, Calculator, Lock, Mail, ExternalLink, Code, User,
-  Bell, BellOff, BellRing, Check, X, Share2, Power, Info,
+  Bell, BellOff, BellRing, Check, X, Share2, Power,
   Shield, Smartphone, Monitor, Tablet, Home, List, BarChart2,
-  Settings, Search, Trash2, Edit2, Download, LogOut, RefreshCw,
+  Settings, Search, Trash2, Edit2, LogOut, RefreshCw,
   AlertTriangle, ChevronDown, ChevronUp, ArrowRight, Eye, EyeOff,
-  Key, Ban, Sparkles, Wallet, FileText, Image as ImageIcon,
-  Zap, ZapOff, MessageSquare
+  Key, Ban, Sparkles, Wallet, Image as ImageIcon,
+  Zap, ZapOff, MessageSquare, Mic
 } from "lucide-react";
 
 import AdminCommandCenter from "./components/AdminCommandCenter";
+import CurrencyVault from "./components/CurrencyVault";
+import QuickAddSheet, { QuickAddForm } from "./components/QuickAddSheet";
+import VoiceAssistantModal from "./components/VoiceAssistantModal";
+import { amountInWords, categoryEmoji, toISTDateKey, translate, translateCategory } from "./utils/i18n";
 
 const isMaintenanceMode = false;
 const targetRestoreTime = "28-11-2026 at 05:00 PM";
 const API = process.env.REACT_APP_BACKEND_URL || "http://localhost:5000/api";
 const PUBLIC_VAPID_KEY = process.env.REACT_APP_VAPID_PUBLIC_KEY || "YOUR_PUBLIC_VAPID_PUBLIC_KEY_HERE";
+const ADMIN_EMAIL = String(process.env.REACT_APP_ADMIN_EMAIL || "").trim().toLowerCase();
 
 const DEVICE_ERROR_MSG =
   "⚠️ Connection issue: Your network or device is temporarily blocking the request. Please check your internet and try again.";
+const isDuplicateCategoryTitle = (title, category, language = "en") => {
+  const normalizedTitle = String(title || "").trim().toLowerCase();
+  const normalizedCategory = String(category || "").trim().toLowerCase();
+  const normalizedLocalizedCategory = String(translateCategory(language, category) || "").trim().toLowerCase();
+  return Boolean(normalizedTitle && (normalizedTitle === normalizedCategory || normalizedTitle === normalizedLocalizedCategory));
+};
+const isMobileDevice = () => {
+  if (typeof navigator === "undefined") return false;
+  const userAgent = navigator.userAgent || "";
+  const touchMac = /macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1;
+  return /android|iphone|ipad|ipod/i.test(userAgent) || touchMac;
+};
+const supportsReceiptFileShare = () => {
+  if (typeof navigator === "undefined" || typeof File !== "function" ||
+      typeof navigator.share !== "function" || typeof navigator.canShare !== "function") return false;
+  try {
+    const probeFile = new File([], "receipt.jpg", { type: "image/jpeg" });
+    return navigator.canShare({ files: [probeFile] });
+  } catch (error) {
+    console.error("Could not check JPG sharing support.", error);
+    return false;
+  }
+};
 
 // =====================================================================
 // 🎨 OVERLAY & PURE LIQUID GLASS STYLES
@@ -119,14 +146,40 @@ const globalStyles = `
     margin: 0;
     padding: 0;
     overflow-x: hidden;
-    background: linear-gradient(135deg, #e0edff 0%, #f1e9ff 42%, #ddf9ee 100%);
+    background:
+      radial-gradient(ellipse at 12% 8%, rgba(147,197,253,.48), transparent 34%),
+      radial-gradient(ellipse at 88% 26%, rgba(196,181,253,.42), transparent 34%),
+      radial-gradient(ellipse at 45% 88%, rgba(110,231,183,.36), transparent 38%),
+      radial-gradient(ellipse at 94% 92%, rgba(253,230,138,.34), transparent 30%),
+      linear-gradient(135deg, #eaf4ff 0%, #f5efff 48%, #e8fbf2 100%);
     background-attachment: fixed;
     color: #0f172a;
     -webkit-font-smoothing: antialiased;
     min-height: 100%;
   }
+  .quick-repeat-section { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .quick-repeat-section > strong { color: #334155; font-size: 11px; font-weight: 900; }
+  .quick-repeat-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; min-width: 0; }
+  .quick-repeat-list button { display: flex; min-width: 0; min-height: 40px; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 7px; border: 1px solid rgba(255,255,255,.94); border-radius: 13px; background: linear-gradient(145deg,rgba(255,255,255,.76),rgba(219,234,254,.48)); color: #334155; font-size: 10px; font-weight: 800; box-shadow: inset 0 1px 0 rgba(255,255,255,.92), 0 5px 12px rgba(15,23,42,.05); cursor: pointer; }
+  .quick-repeat-list button .quick-repeat-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quick-repeat-list button b { flex: 0 0 auto; color: #0f172a; font-size: 10px; font-variant-numeric: tabular-nums; }
+  .quick-repeat-list button.selected { border-color: #60a5fa; background: linear-gradient(145deg,rgba(219,234,254,.96),rgba(237,233,254,.9)); box-shadow: 0 0 0 2px rgba(37,99,235,.14), inset 0 1px 0 #fff; }
+  .quick-repeat-list button:disabled { opacity: .6; cursor: wait; }
+  .quick-repeat-type { display: inline-grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; border-radius: 50%; font-size: 12px; font-weight: 1000; line-height: 1; }
+  .quick-repeat-type-income { background: rgba(16,185,129,.16); color: #047857; }
+  .quick-repeat-type-expense { background: rgba(239,68,68,.14); color: #b91c1c; }
+  .quick-repeat-type-pending { background: rgba(245,158,11,.18); color: #b45309; font-size: 10px; }
+  .statement-export-panel { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+  .statement-export-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .statement-export-title { display: flex; align-items: center; gap: 8px; color: #0f172a; font-size: 15px; font-weight: 900; }
+  .statement-export-title svg { color: #2563eb; }
+  .statement-scope-toggle { display: flex; gap: 3px; padding: 3px; border: 1px solid rgba(255,255,255,.94); border-radius: 999px; background: rgba(226,232,240,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.88); }
+  .statement-scope-toggle button { min-height: 36px; padding: 7px 12px; border: 0; border-radius: 999px; background: transparent; color: #475569; font-size: 11px; font-weight: 800; cursor: pointer; }
+  .statement-scope-toggle button[aria-pressed="true"] { background: linear-gradient(145deg,#2563eb,#4f46e5); color: #fff; box-shadow: 0 5px 14px rgba(37,99,235,.25), inset 0 1px 0 rgba(255,255,255,.45); }
+  .statement-save-button { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; gap: 8px; border: 1px solid rgba(255,255,255,.74); border-radius: 15px; background: linear-gradient(145deg,#2563eb,#4f46e5); color: #fff; font-size: 14px; font-weight: 900; cursor: pointer; box-shadow: 0 9px 22px rgba(37,99,235,.25), inset 0 1.5px 0 rgba(255,255,255,.52); }
+  .statement-save-button:disabled { opacity: .62; cursor: wait; }
   button {
-    transition: transform 0.14s ease, opacity 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    transition: transform 0.24s cubic-bezier(.22,1,.36,1), opacity 0.18s ease, background-color 0.24s ease, box-shadow 0.24s ease;
     -webkit-tap-highlight-color: transparent;
   }
   button:active:not(:disabled) { transform: scale(0.97); }
@@ -156,6 +209,7 @@ const globalStyles = `
   .orb-1 { width: 360px; height: 360px; background: #60a5fa; top: -110px; left: -100px; }
   .orb-2 { width: 340px; height: 340px; background: #a78bfa; top: 34%; right: -120px; animation-delay: -5s; }
   .orb-3 { width: 320px; height: 320px; background: #34d399; bottom: -110px; left: 18%; animation-delay: -9s; }
+  .orb-4 { width: 280px; height: 280px; background: #fbbf24; top: 54%; left: 45%; animation-delay: -12s; }
   @keyframes orb-drift {
     0% { transform: translate(0px, 0px) scale(1); }
     50% { transform: translate(32px, -24px) scale(1.1); }
@@ -196,36 +250,40 @@ const globalStyles = `
 
   /* PURE LIQUID GLASS NAV BAR */
   .nav-bar {
-    background: rgba(15, 23, 42, 0.78);
-    backdrop-filter: blur(26px) saturate(190%);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
-    color: white;
-    padding: 11px 5%;
+    width: min(96%, 1440px);
+    margin: 8px auto 0;
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(32px) saturate(210%);
+    -webkit-backdrop-filter: blur(32px) saturate(210%);
+    color: #0f172a;
+    padding: 10px 18px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     position: sticky;
-    top: 0;
+    top: 8px;
     z-index: 1000;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(255, 255, 255, 0.94);
+    border-radius: 999px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08), inset 0 1.5px 0 rgba(255, 255, 255, 1);
     gap: 8px;
   }
   .desktop-tabs {
     display: flex;
     align-items: center;
     gap: 5px;
-    background: rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.54);
     padding: 4px;
-    border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.92);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96);
   }
   .desktop-tab-btn {
     border: none;
     background: transparent;
-    color: #cbd5e1;
+    color: #475569;
     padding: 8px 14px;
-    border-radius: 10px;
+    border-radius: 999px;
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
@@ -233,11 +291,11 @@ const globalStyles = `
     align-items: center;
     gap: 7px;
   }
-  .desktop-tab-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.11); }
+  .desktop-tab-btn:hover { color: #0f172a; background: rgba(219, 234, 254, 0.62); }
   .desktop-tab-btn.active {
     background: linear-gradient(135deg, #3b82f6, #6366f1);
     color: #ffffff;
-    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.45);
+    box-shadow: 0 5px 15px rgba(37, 99, 235, 0.28);
   }
 
   /* FLOATING LIQUID GLASS MOBILE BOTTOM DOCK */
@@ -247,14 +305,14 @@ const globalStyles = `
     bottom: 10px;
     left: 10px;
     right: 10px;
-    background: rgba(255, 255, 255, 0.76);
-    backdrop-filter: blur(28px) saturate(200%);
-    -webkit-backdrop-filter: blur(28px) saturate(200%);
+    background: rgba(255, 255, 255, 0.66);
+    backdrop-filter: blur(30px) saturate(210%);
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
     border: 1.5px solid rgba(255, 255, 255, 0.94);
-    border-radius: 24px;
+    border-radius: 999px;
     padding: 6px;
     z-index: 1000;
-    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 1);
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -1px 0 rgba(255,255,255,.42);
     justify-content: space-around;
     align-items: center;
   }
@@ -277,8 +335,8 @@ const globalStyles = `
   }
   .mobile-nav-btn.active {
     color: #ffffff;
-    background: linear-gradient(135deg, #2563eb, #4f46e5);
-    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
+    background: linear-gradient(145deg, rgba(59,130,246,.98), rgba(79,70,229,.96));
+    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.38), inset 0 1.5px 0 rgba(255,255,255,.48);
   }
 
   .container {
@@ -299,16 +357,439 @@ const globalStyles = `
     align-items: center;
   }
   .vault-tray {
-    background: rgba(255, 255, 255, 0.52);
+    background: linear-gradient(145deg, rgba(255,255,255,.62), rgba(255,255,255,.36));
     border: 1px solid rgba(255, 255, 255, 0.88);
     border-radius: 18px;
     padding: 16px;
     min-width: 0;
+    overflow: hidden;
   }
+  .currency-vault {
+    overflow: visible;
+    border-top: 1px solid rgba(255,255,255,0.98);
+  }
+  .vault-heading-row, .vault-controls, .vault-exact-sync {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .vault-heading-row { justify-content: space-between; margin-bottom: 8px; }
+  .vault-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 999px;
+    padding: 5px 10px;
+    background: rgba(219,234,254,.88);
+    color: #1e40af;
+    font-size: 11px;
+    font-weight: 900;
+  }
+  .vault-label { color: #64748b; font-size: 11px; font-weight: 900; letter-spacing: .55px; }
+  .vault-balance {
+    margin: 3px 0 0;
+    color: #0f172a;
+    font-size: clamp(1.8rem, 5vw, 2.4rem);
+    font-weight: 950;
+    letter-spacing: -.8px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .vault-words {
+    min-height: 22px;
+    margin: 4px 0 12px;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .vault-tray {
+    background: linear-gradient(145deg, rgba(255,255,255,.68), rgba(226,232,240,.42));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.96), 0 8px 18px rgba(15,23,42,.06);
+  }
+  .denomination-album {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 18px 16px;
+    min-height: 96px;
+    padding: 12px 12px 14px;
+    perspective: 700px;
+  }
+  .denomination-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex: 0 1 98px;
+    height: 54px;
+    padding: 5px 8px;
+    overflow: visible;
+    border: 1.5px solid rgba(255,255,255,.85);
+    background: var(--note-color);
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(15,23,42,.45);
+    box-shadow: 0 8px 16px rgba(15,23,42,.2), inset 0 1.5px 0 rgba(255,255,255,.58);
+    border-radius: 9px;
+    cursor: pointer;
+    transform: translateY(calc(var(--deck-index) * 1px)) rotate(calc((var(--deck-index) - 3) * .6deg));
+    transition: transform .24s cubic-bezier(.2,.8,.2,1), box-shadow .24s ease, z-index .24s;
+  }
+  .denomination-item + .denomination-item, .denomination-item.denomination-coin { margin-left: 0; }
+  .denomination-item:hover, .denomination-item.selected {
+    z-index: 3;
+    transform: translateY(-9px) rotateY(-7deg) scale(1.08);
+    box-shadow: 0 15px 26px rgba(15,23,42,.26), inset 0 1.5px 0 rgba(255,255,255,.68);
+  }
+  .denomination-note::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 62%;
+    width: 3px;
+    background: repeating-linear-gradient(to bottom, rgba(255,255,255,.72) 0 4px, transparent 4px 8px);
+    pointer-events: none;
+  }
+  .denomination-coin {
+    flex: 0 0 48px;
+    height: 48px;
+    align-items: center;
+    border-radius: 50%;
+    border: 3px double rgba(255,255,255,.72);
+    color: #422006;
+    text-shadow: none;
+  }
+  .note-rbi { font-size: 7px; font-weight: 900; letter-spacing: .5px; }
+  .denomination-item strong { font-size: 13px; font-weight: 950; }
+  .denomination-count {
+    position: absolute;
+    top: -9px;
+    right: -9px;
+    z-index: 4;
+    border: 2px solid white;
+    border-radius: 999px;
+    padding: 1px 4px;
+    background: #0f172a;
+    color: #fde047;
+    font-size: 10px;
+    font-weight: 900;
+    text-shadow: none;
+  }
+  .denomination-coin .denomination-count { top: -9px; right: -9px; padding: 0 3px; border-width: 1px; font-size: 8px; }
+  .vault-subtotal {
+    min-height: 32px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 9px;
+    padding: 6px 12px;
+    border: 1px solid rgba(255,255,255,.96);
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(255,255,255,.88), rgba(219,234,254,.78));
+    color: #0f172a;
+    font-size: 13px;
+    font-weight: 900;
+    text-align: center;
+    overflow-wrap: anywhere;
+    box-shadow: 0 6px 18px rgba(37,99,235,.16), inset 0 1px 0 rgba(255,255,255,.98);
+  }
+  .vault-subtotal.active { background: linear-gradient(135deg,rgba(254,243,199,.96),rgba(255,255,255,.9)); box-shadow: 0 7px 20px rgba(245,158,11,.24), inset 0 1px 0 rgba(255,255,255,.98); }
+  .vault-exact-sync { gap: 6px; color: #475569; font-size: 11px; }
+  .vault-exact-sync span {
+    padding: 3px 7px;
+    border: 1px solid rgba(148,163,184,.35);
+    border-radius: 999px;
+    background: rgba(255,255,255,.82);
+    color: #0f172a;
+  }
+  .vault-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 78px;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.5;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .quick-add-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .entry-step { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+  .entry-step-heading { display: flex; align-items: center; gap: 8px; color: #0f172a; font-size: 13px; }
+  .entry-step-heading > span {
+    display: inline-grid;
+    width: 23px;
+    height: 23px;
+    place-items: center;
+    border-radius: 50%;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-size: 12px;
+    font-weight: 900;
+  }
+  .entry-type-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .entry-type-button {
+    min-height: 49px;
+    border: 1px solid rgba(255,255,255,.82);
+    border-radius: 13px;
+    background: rgba(255,255,255,.58);
+    color: #334155;
+    font-size: 13px;
+    font-weight: 900;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.96), 0 5px 14px rgba(15,23,42,.06);
+    opacity: 1;
+  }
+  .entry-type-button.active {
+    border-color: rgba(255,255,255,.86);
+    background: var(--type-bg);
+    color: #fff;
+    box-shadow: 0 8px 18px rgba(15,23,42,.14), inset 0 1.5px 0 rgba(255,255,255,.48);
+    transform: translateY(-1px);
+  }
+  .pending-name-field { display: flex; flex-direction: column; gap: 6px; color: #475569; font-size: 11px; font-weight: 800; }
+  .pending-name-field .input-field { min-height: 44px; border-radius: 14px; }
+  .entry-card-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+  .entry-card-header h3 { flex: 1 1 170px; }
+  .amount-entry {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 68px;
+    gap: 10px;
+    padding: 0 10px 0 16px;
+    border: 1.5px solid #bfdbfe;
+    border-radius: 18px;
+    background: linear-gradient(145deg,rgba(255,255,255,.78),rgba(239,246,255,.58));
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.98), 0 7px 16px rgba(37,99,235,.08);
+    color: #1d4ed8;
+    font-size: 30px;
+    font-weight: 900;
+  }
+  .amount-entry input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #0f172a; font-size: 32px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .amount-entry input::-webkit-inner-spin-button, .amount-entry input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+  .amount-entry input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+  .amount-entry-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; }
+  .amount-entry-action { display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 1px solid rgba(148,163,184,.24); border-radius: 50%; background: rgba(255,255,255,.76); color: #475569; cursor: pointer; }
+  .amount-entry-action.listening { background: #fee2e2; color: #b91c1c; }
+  .amount-entry-action:disabled { opacity: .7; }
+  .amount-words-preview { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; margin-top: -3px; color: #334155; font-size: 11px; line-height: 1.45; }
+  .amount-words-preview span { color: #64748b; font-weight: 700; }
+  .amount-words-preview strong { font-weight: 800; overflow-wrap: anywhere; }
+  .quick-amounts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .quick-amounts button {
+    min-height: 38px;
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    background: rgba(255,255,255,.62);
+    color: #1d4ed8;
+    font-size: 11px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+  .category-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .category-tile {
+    display: flex;
+    min-width: 0;
+    min-height: 64px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid rgba(148,163,184,.3);
+    border-radius: 13px;
+    background: rgba(255,255,255,.8);
+    color: #334155;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    transition: transform .2s cubic-bezier(.2,.8,.2,1), background .2s, box-shadow .2s;
+  }
+  .category-tile > span:first-child { font-size: 20px; line-height: 1; }
+  .category-tile.selected, .category-tile:hover { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; box-shadow: 0 5px 12px rgba(37,99,235,.12); transform: translateY(-2px); }
+  .quick-add-hint { margin: -2px 0 0; color: #64748b; font-size: 11px; font-weight: 700; text-align: center; }
+  .quick-details-toggle {
+    min-height: 40px;
+    border: 1px solid rgba(148,163,184,.3);
+    border-radius: 11px;
+    background: rgba(241,245,249,.8);
+    color: #334155;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .quick-details { display: grid; gap: 10px; }
+  .quick-details label { display: flex; flex-direction: column; gap: 5px; color: #475569; font-size: 11px; font-weight: 800; }
+  .quick-details label > span { display: flex; align-items: center; gap: 5px; }
+  .quick-details .input-field { min-height: 42px; padding: 9px 11px; }
+  .quick-save-button {
+    min-height: 48px;
+    border: 0;
+    border-radius: 13px;
+    background: linear-gradient(145deg,rgba(96,165,250,.98),rgba(67,56,202,.98));
+    color: white;
+    font-size: 14px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+  .quick-save-button:disabled { opacity: .6; cursor: wait; }
+  .quick-cancel-button { min-height: 42px; border: 0; border-radius: 11px; background: #e2e8f0; color: #334155; font-weight: 800; cursor: pointer; }
+  .quick-add-message { padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 800; }
+  .quick-add-error { background: #fef2f2; color: #991b1b; }
+  .quick-add-success { background: #f0fdf4; color: #065f46; }
+  .quick-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+    background: rgba(15,23,42,.58);
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+  }
+  .quick-sheet {
+    width: min(100%, 560px);
+    max-height: min(94dvh, 900px);
+    padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid rgba(255,255,255,.9);
+    border-bottom: 0;
+    border-radius: 26px 26px 0 0;
+    background: linear-gradient(145deg,rgba(255,255,255,.82),rgba(237,244,255,.68));
+    backdrop-filter: blur(30px) saturate(210%);
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
+    box-shadow: 0 -20px 58px rgba(15,23,42,.3), inset 0 1.5px 0 rgba(255,255,255,.98), inset 1px 0 0 rgba(255,255,255,.6);
+    animation: sheet-rise .38s cubic-bezier(.22,1,.36,1);
+  }
+  @keyframes sheet-rise { from { transform: translateY(32px); opacity: .62; } to { transform: translateY(0); opacity: 1; } }
+  .quick-sheet-handle { width: 42px; height: 4px; margin: 0 auto 10px; border-radius: 999px; background: #cbd5e1; }
+  .quick-sheet-header { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 12px; }
+  .quick-sheet-header h2 { flex: 1 1 125px; min-width: 0; margin: 0; color: #0f172a; font-size: 18px; font-weight: 900; }
+  .quick-sheet-header > button { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border: 0; border-radius: 50%; background: #e2e8f0; color: #334155; cursor: pointer; }
+  .navbar-brand, .navbar-actions { display: flex; align-items: center; }
+  .navbar-brand { gap: 10px; flex-shrink: 0; cursor: pointer; }
+  .nav-security-coin {
+    display: inline-block;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    perspective: 800px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .nav-security-coin .coin-inner { width: 100%; height: 100%; }
+  .nav-security-coin .coin-front, .nav-security-coin .coin-back {
+    border: 2px solid #fef08a;
+    background: linear-gradient(135deg, #fde047, #f59e0b, #b45309);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,.9), 0 0 0 1px rgba(180,83,9,.45), 0 3px 8px rgba(180,83,9,.38);
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(120,53,15,.55);
+  }
+  .nav-security-coin .coin-back { font-size: 6px; }
+  .navbar-actions { gap: 7px; }
+  .navbar-language-button, .navbar-add-button {
+    min-height: 36px;
+    border: 1px solid rgba(148,163,184,.32);
+    border-radius: 999px;
+    color: #0f172a;
+    font-size: 11px;
+    font-weight: 900;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .navbar-language-button { display: inline-flex; min-width: 58px; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; background: rgba(255,255,255,.66); color: #334155; }
+  .navbar-language-button .language-choice { opacity: .72; }
+  .navbar-language-button .language-choice.active { color: #2563eb; opacity: 1; }
+  .navbar-add-button { display: inline-flex; align-items: center; gap: 5px; padding: 0 12px; background: linear-gradient(135deg,#2563eb,#4f46e5); color:#fff; border-color:rgba(255,255,255,.84); }
+  .navbar-voice-button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; padding: 0 11px; border: 1px solid rgba(255,255,255,.96); border-radius: 999px; background: linear-gradient(145deg,rgba(255,255,255,.86),rgba(219,234,254,.62)); color: #1e3a8a; font-size: 11px; font-weight: 900; box-shadow: inset 0 1px 0 #fff,0 5px 12px rgba(37,99,235,.08); cursor: pointer; white-space: nowrap; }
+  .auth-guide-header { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; text-align: left; }
+  .auth-guide-header-content { min-width: 0; }
+  .auth-guide-header-toggle {
+    position: relative;
+    justify-content: flex-start;
+    padding: 0 24px 0 0;
+    min-height: 48px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .auth-guide-expand-indicator { display: flex; flex: 0 0 22px; align-items: center; justify-content: flex-start; color: #fde047; }
+  .login-otp-step { display: flex; flex-direction: column; gap: 10px; }
+  .history-item-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; flex-shrink: 0; }
+  .receipt-action-menu { display: flex; flex-basis: 100%; justify-content: flex-end; gap: 6px; }
+  .receipt-action-menu button { display: inline-flex; min-height: 34px; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid rgba(255,255,255,.96); border-radius: 10px; background: linear-gradient(145deg,rgba(255,255,255,.92),rgba(219,234,254,.72)); color: #1e3a8a; font-size: 10px; font-weight: 900; cursor: pointer; box-shadow: inset 0 1px 0 #fff, 0 4px 10px rgba(15,23,42,.06); }
+  .receipt-action-menu button:disabled { opacity: .6; cursor: wait; }
+  .pending-settlement-actions { display: flex; flex-basis: 100%; justify-content: flex-end; gap: 6px; }
+  .pending-settlement-actions button { min-height: 32px; padding: 5px 8px; border: 1px solid #fcd34d; border-radius: 9px; background: #fff; color: #92400e; font-size: 10px; font-weight: 900; cursor: pointer; }
+  .mobile-nav-add { flex: 1; display: flex; justify-content: center; }
+  .mobile-nav-add button {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    place-items: center;
+    margin-top: -19px;
+    border: 3px solid rgba(255,255,255,.96);
+    border-radius: 50%;
+    background: linear-gradient(135deg,#2563eb,#4f46e5);
+    color: white;
+    box-shadow: 0 10px 24px rgba(37,99,235,.42), inset 0 1.5px 0 rgba(255,255,255,.74), inset 0 -2px 0 rgba(30,64,175,.4);
+    cursor: pointer;
+  }
+  .mobile-nav-btn { min-width: 0; }
+  .mobile-nav-btn span { font-size: 10px; white-space: nowrap; }
+
+  .glass-card, .metric-card, .vault-tray, .history-item, .desktop-tabs,
+  .mobile-bottom-nav, .quick-sheet, .glass-chip, .pill-btn, .input-field {
+    backdrop-filter: blur(30px) saturate(210%);
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
+  }
+  .glass-card, .metric-card, .vault-tray, .history-item, .quick-sheet {
+    box-shadow: 0 16px 38px rgba(15,23,42,.1), inset 0 1.5px 0 rgba(255,255,255,.92), inset 0 -1px 0 rgba(255,255,255,.3);
+  }
+  .glass-card, .metric-card, .vault-tray, .history-item, .quick-sheet,
+  .glass-chip, .pill-btn, .quick-details-toggle {
+    border-color: rgba(255,255,255,.8);
+  }
+  .liquid-glass-panel {
+    background: rgba(255,255,255,.76) !important;
+    backdrop-filter: blur(30px) saturate(210%) !important;
+    -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
+    border: 1px solid rgba(255,255,255,.94) !important;
+    box-shadow: 0 28px 70px rgba(15,23,42,.28), inset 0 1.5px 0 rgba(255,255,255,.98) !important;
+  }
+  .entry-type-button, .quick-amounts button, .category-tile, .quick-details-toggle,
+  .quick-save-button, .quick-cancel-button, .navbar-language-button, .navbar-add-button,
+  .mobile-nav-btn, .mobile-nav-add button {
+    transition: transform .26s cubic-bezier(.22,1,.36,1), box-shadow .26s cubic-bezier(.22,1,.36,1), background .24s ease;
+  }
+  .entry-type-button:active:not(:disabled), .quick-amounts button:active:not(:disabled),
+  .category-tile:active:not(:disabled), .quick-details-toggle:active:not(:disabled),
+  .quick-save-button:active:not(:disabled), .mobile-nav-add button:active:not(:disabled) {
+    transform: scale(.96);
+  }
+  .denomination-item {
+    transition: transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s cubic-bezier(.22,1,.36,1), z-index .3s;
+  }
+  .auth-guide-header-toggle { padding-right: 28px; }
 
   .dashboard-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
     margin-bottom: 18px;
     position: relative;
@@ -327,29 +808,30 @@ const globalStyles = `
 
   /* PURE LIQUID GLASS SURFACES */
   .glass-card {
-    background: linear-gradient(155deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.5) 100%);
-    backdrop-filter: blur(26px) saturate(190%);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    background: linear-gradient(145deg, rgba(255,255,255,.62), rgba(255,255,255,.36));
+    backdrop-filter: blur(30px) saturate(210%);
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
     border-radius: 24px;
     padding: 22px;
     border: 1.5px solid rgba(255, 255, 255, 0.88);
     box-shadow:
-      0 14px 36px rgba(15, 23, 42, 0.08),
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.35);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+      0 18px 40px rgba(15,23,42,.09),
+      inset 0 1.5px 1px rgba(255,255,255,.96),
+      inset 1px 0 0 rgba(255,255,255,.52),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.42);
+    transition: transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s cubic-bezier(.22,1,.36,1);
     min-width: 0;
   }
   .metric-card {
     text-align: center;
     padding: 18px 12px;
     border-radius: 22px;
-    background: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.54) 100%);
-    backdrop-filter: blur(22px) saturate(185%);
-    -webkit-backdrop-filter: blur(22px) saturate(185%);
+    background: linear-gradient(145deg, rgba(255,255,255,.62), rgba(255,255,255,.36));
+    backdrop-filter: blur(30px) saturate(210%);
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
     border: 1.5px solid rgba(255, 255, 255, 0.92);
-    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.09), inset 0 1.5px 0 rgba(255, 255, 255, 0.98), inset 1px 0 0 rgba(255,255,255,.55);
+    transition: transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s cubic-bezier(.22,1,.36,1);
     min-width: 0;
   }
   .metric-card:hover {
@@ -358,7 +840,7 @@ const globalStyles = `
   }
   .metric-title {
     font-size: 0.75rem;
-    color: #475569;
+    color: #334155;
     font-weight: 800;
     letter-spacing: 0.5px;
     line-height: 1.4;
@@ -371,9 +853,9 @@ const globalStyles = `
   }
 
   .glass-chip {
-    background: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: rgba(255,255,255,.68);
+    backdrop-filter: blur(30px) saturate(210%);
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
     border: 1px solid rgba(255, 255, 255, 0.94);
     border-radius: 12px;
     color: #0f172a;
@@ -396,7 +878,7 @@ const globalStyles = `
     border-radius: 14px;
     font-size: 16px;
     outline: none;
-    background: rgba(255, 255, 255, 0.84);
+    background: rgba(255,255,255,.72);
     color: #0f172a;
     transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
   }
@@ -445,19 +927,26 @@ const globalStyles = `
   }
 
   .marquee-container {
-    background: linear-gradient(90deg, #0f172a, #1e293b, #0f172a);
-    color: #fde047;
-    padding: 7px 10px;
+    width: min(96%, 1440px);
+    margin: 8px auto 0;
+    background: linear-gradient(110deg, rgba(219,234,254,.78), rgba(255,255,255,.66) 52%, rgba(237,233,254,.74));
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    color: #334155;
+    padding: 7px 12px;
     overflow: hidden;
     white-space: nowrap;
     position: relative;
     z-index: 2;
     font-size: 12.5px;
+    border: 1px solid rgba(255,255,255,.94);
+    border-radius: 999px;
+    box-shadow: 0 6px 18px rgba(15,23,42,.06), inset 0 1px 0 rgba(255,255,255,.98);
   }
   .marquee-text {
     display: inline-block;
     animation: scrollLeft 32s linear infinite;
-    font-weight: 600;
+    font-weight: 700;
     letter-spacing: 0.3px;
   }
   @keyframes scrollLeft {
@@ -487,6 +976,11 @@ const globalStyles = `
   .insight-green { background: rgba(240, 253, 244, 0.86); border-left: 5px solid #10b981; color: #065f46; padding: 15px; border-radius: 15px; }
   .insight-red { background: rgba(254, 242, 242, 0.86); border-left: 5px solid #ef4444; color: #991b1b; padding: 15px; border-radius: 15px; }
   .insight-blue { background: rgba(239, 246, 255, 0.86); border-left: 5px solid #3b82f6; color: #1e40af; padding: 15px; border-radius: 15px; }
+  .insight-progress { display: grid; gap: 7px; margin-top: 12px; }
+  .insight-progress-labels { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; color: #475569; font-size: 10px; font-weight: 850; }
+  .insight-progress-track { display: flex; width: 100%; height: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,.96); border-radius: 999px; background: rgba(255,255,255,.65); box-shadow: inset 0 1px 2px rgba(15,23,42,.08); }
+  .insight-progress-spend { height: 100%; background: linear-gradient(90deg,#f87171,#dc2626); }
+  .insight-progress-save { height: 100%; background: linear-gradient(90deg,#34d399,#059669); }
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(10px); }
@@ -585,8 +1079,8 @@ const globalStyles = `
   }
   .count-badge {
     position: absolute;
-    top: -10px;
-    right: -10px;
+    top: -9px;
+    right: -9px;
     background: #0f172a;
     color: #fde047;
     font-size: 10px;
@@ -728,11 +1222,20 @@ const globalStyles = `
   @media (max-width: 900px) {
     .action-grid { grid-template-columns: 1fr; }
     .charts-grid { grid-template-columns: 1fr; }
-    .dashboard-grid { grid-template-columns: repeat(2, 1fr); gap: 11px; }
+    .dashboard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
     .metric-value { font-size: 1.45rem; }
-    .coin-wrapper-mobile { display: block; }
-    .coin-wrapper-desktop { display: none; }
     .vault-grid { grid-template-columns: 1fr; gap: 14px; }
+  }
+  @media (min-width: 769px) {
+    .desktop-quick-add .entry-card-header { margin-bottom: 9px; }
+    .desktop-quick-add .quick-add-form { gap: 9px; }
+    .desktop-quick-add .entry-step { gap: 6px; }
+    .desktop-quick-add .entry-type-button { min-height: 42px; }
+    .desktop-quick-add .amount-entry { min-height: 58px; }
+    .desktop-quick-add .quick-amounts button { min-height: 33px; }
+    .desktop-quick-add .category-tile { min-height: 53px; }
+    .desktop-quick-add .quick-details-toggle { min-height: 35px; }
+    .desktop-quick-add .quick-save-button { min-height: 42px; }
   }
   @media (max-width: 860px) {
     .auth-layout { grid-template-columns: 1fr; max-width: 440px; gap: 16px; }
@@ -741,15 +1244,72 @@ const globalStyles = `
   }
   @media (max-width: 768px) {
     .desktop-tabs { display: none; }
+    .desktop-quick-add, .navbar-add-button, .admin-nav-button { display: none !important; }
     .mobile-bottom-nav { display: flex; }
-    .app-shell { padding-bottom: 88px; }
+    .app-shell { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
     .nav-bar { padding: 10px 12px; }
-    .container { padding: 14px 12px; }
+    .nav-bar { flex-wrap: nowrap; }
+    .navbar-actions { flex-shrink: 0; }
+    .navbar-voice-button { order: 1; }
+    .navbar-language-button { order: 2; }
+    .navbar-profile-button { order: 3; }
+    .container { padding: 14px 12px calc(22px + env(safe-area-inset-bottom)); }
     .glass-card { padding: 16px; border-radius: 20px; }
+    .mobile-bottom-nav {
+      bottom: calc(8px + env(safe-area-inset-bottom));
+      left: max(8px, env(safe-area-inset-left));
+      right: max(8px, env(safe-area-inset-right));
+      padding: 5px 4px;
+      border-radius: 999px;
+    }
+    .mobile-nav-btn { padding: 6px 1px; min-height: 48px; }
+    .history-item { align-items: flex-start; flex-direction: column; }
+    .history-item-actions { width: 100%; justify-content: flex-start; }
+    .pending-settlement-actions { justify-content: flex-start; }
+    .quick-sheet-backdrop { align-items: flex-end; }
+    .quick-sheet { width: 100%; max-height: 94dvh; border-radius: 24px 24px 0 0; }
+    .navbar-voice-button { width: 34px; min-height: 34px; height: 34px; padding: 0; }
+    .navbar-voice-button span { display: none; }
   }
   @media (max-width: 480px) {
     .real-note { width: 98px; height: 48px; padding: 4px 6px; }
     .real-coin { width: 40px; height: 40px; }
+    .navbar-brand .brand-logo { font-size: 1.2rem !important; }
+    .navbar-brand .nav-security-coin { width: 32px; height: 32px; }
+    .navbar-brand .nav-security-coin .coin-front { font-size: 18px; }
+    .navbar-actions { gap: 5px; }
+    .navbar-language-button { min-width: 56px; min-height: 34px; padding: 0 6px; }
+    .navbar-add-button { display: none; }
+    .vault-tray { padding: 12px 10px; }
+    .denomination-album { gap: 18px 16px; padding: 12px 12px 14px; }
+    .denomination-item { flex-basis: 88px; }
+    .denomination-coin { flex-basis: 44px; height: 44px; }
+    .entry-type-button { min-height: 45px; font-size: 12px; }
+    .quick-sheet { padding-left: 14px; padding-right: 14px; }
+    .quick-sheet .quick-add-form { gap: 11px; }
+    .statement-export-panel { padding: 13px; }
+    .statement-export-heading { align-items: stretch; flex-direction: column; }
+    .statement-scope-toggle { width: 100%; }
+    .statement-scope-toggle button { flex: 1; padding-left: 7px; padding-right: 7px; }
+  }
+  @media (max-width: 390px) {
+    .navbar-brand { gap: 10px; }
+    .navbar-actions { gap: 4px; }
+    .mobile-nav-btn span { font-size: 9px; }
+    .mobile-nav-add button { width: 44px; height: 44px; }
+    .history-item { padding: 11px; }
+  }
+  @media (max-width: 360px) {
+    .nav-bar { padding-left: 9px; padding-right: 9px; }
+    .mobile-bottom-nav { left: 6px; right: 6px; }
+    .container { padding-left: 9px; padding-right: 9px; }
+    .glass-card { padding: 13px; }
+    .category-tile { font-size: 10px; }
+  }
+  @media (max-height: 680px) and (max-width: 768px) {
+    .quick-sheet { max-height: 94dvh; padding-top: 7px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .quick-sheet .quick-add-form { gap: 9px; }
+    .quick-sheet .entry-step { gap: 7px; }
   }
 `;
 
@@ -1001,6 +1561,7 @@ const IndianCurrencyVisualizer = ({
     </div>
   );
 };
+void IndianCurrencyVisualizer;
 
 // =====================================================================
 // 🪙 OVERLAY SCREENS
@@ -1179,26 +1740,33 @@ const decodeJwtPayload = (jwtToken) => {
 
 const formatDate = (dateString) => {
   if (!dateString) return "";
-  const d = new Date(dateString);
-  if (Number.isNaN(d.getTime())) return "";
-  const day = String(d.getDate()).padStart(2, "0");
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
+  const dateKey = toISTDateKey(dateString);
+  const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
 };
 
-const formatDateTime = (dateObj) => {
+const formatTransactionDate = (value) => {
+  if (!value) return "";
+  const datePart = toISTDateKey(value);
+  const match = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : formatDate(value);
+};
+
+const formatDateTime = (dateObj, language = "en") => {
   if (!dateObj) return "";
   const d = new Date(dateObj);
   if (Number.isNaN(d.getTime())) return "";
-  const day = String(d.getDate()).padStart(2, "0");
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const year = d.getFullYear();
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, "0");
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12 || 12;
-  return `${day}-${month}-${year} ${hours}:${minutes} ${ampm}`;
+  const locale = language === "te" ? "te-IN" : "en-IN";
+  const [year, month, day] = toISTDateKey(d).split("-").map(Number);
+  const date = new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    dateStyle: "medium",
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)));
+  const time = new Intl.DateTimeFormat(locale, {
+    timeZone: "Asia/Kolkata",
+    timeStyle: "short",
+  }).format(d);
+  return `${date}, ${time}`;
 };
 
 const formatRelativeTime = (dateString) => {
@@ -1265,11 +1833,13 @@ function App() {
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showLoginGuide, setShowLoginGuide] = useState(false);
+  const [showQuickAddSheet, setShowQuickAddSheet] = useState(false);
+  const [showVoiceAssistant, setShowVoiceAssistant] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(localStorage.getItem("pmms_animations") !== "false");
   const [hideBalance, setHideBalance] = useState(localStorage.getItem("pmms_privacy") === "true");
   const [exportScope, setExportScope] = useState("filtered"); // filtered | all
-  const [showExportInfo, setShowExportInfo] = useState(false);
-  const [exportingFormat, setExportingFormat] = useState(""); // "" | "pdf" | "jpg" | "receipt"
+  const [exportingFormat, setExportingFormat] = useState(""); // "" | "jpg" | "receipt"
+  const [receiptActionMenuId, setReceiptActionMenuId] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
@@ -1278,6 +1848,8 @@ function App() {
     setToast({ message, type });
     toastTimerRef.current = setTimeout(() => setToast(null), 4500);
   }, []);
+  const closeQuickAddSheet = useCallback(() => setShowQuickAddSheet(false), []);
+  const closeVoiceAssistant = useCallback(() => setShowVoiceAssistant(false), []);
 
   useEffect(() => {
     return () => {
@@ -1335,6 +1907,8 @@ function App() {
       return DEFAULT_PROFILE;
     }
   });
+  const language = userProfile.preferred_language || "en";
+  const t = (key) => translate(language, key);
   const langRef = useRef(userProfile.preferred_language || "en");
   useEffect(() => { langRef.current = userProfile.preferred_language || "en"; }, [userProfile.preferred_language]);
 
@@ -1367,10 +1941,33 @@ function App() {
   // Transactions & Analytics State
   const [transactions, setTransactions] = useState([]);
   const [allTransactions, setAllTransactions] = useState([]);
+  const recentQuickEntries = useMemo(() => {
+    const sorted = [...allTransactions].sort((a, b) => {
+      const aTime = Date.parse(a.created_at || a.createdAt || a.date || "") || 0;
+      const bTime = Date.parse(b.created_at || b.createdAt || b.date || "") || 0;
+      return bTime - aTime;
+    });
+    const seen = new Set();
+    return sorted.filter((transaction) => {
+      const amountValue = Number(transaction.amount);
+      if (!Number.isFinite(amountValue) || amountValue <= 0) return false;
+      const key = [
+        transaction.type,
+        String(transaction.category || "Other").trim().toLowerCase(),
+        String(transaction.title || "").trim().toLowerCase(),
+        amountValue,
+      ].join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 3);
+  }, [allTransactions]);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [rawMonthlyData, setRawMonthlyData] = useState([]);
   const [insights, setInsights] = useState(null);
   const [isSavingTx, setIsSavingTx] = useState(false);
+  const [settlingTransactionId, setSettlingTransactionId] = useState(null);
+  const [entryType, setEntryType] = useState("expense");
 
   // Add/Edit Transaction Form (with optional 80-char remark)
   const [title, setTitle] = useState("");
@@ -1378,10 +1975,9 @@ function App() {
   const [remark, setRemark] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [category, setCategory] = useState("Other");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(toISTDateKey());
   const [txSuccessMsg, setTxSuccessMsg] = useState("");
   const [txErrorMsg, setTxErrorMsg] = useState("");
-  const [showTxInfo, setShowTxInfo] = useState(false);
 
   // Filters
   const [filterType, setFilterType] = useState("All");
@@ -2125,6 +2721,8 @@ function App() {
         setUserProfile(updated);
         localStorage.setItem("pmms_user", JSON.stringify(updated));
         showToast(lang === "te" ? "✅ భాష తెలుగులోకి మార్చబడింది" : "✅ Language switched to English", "success");
+      } else if (!r.revoked) {
+        showToast(r.data.error || "Could not update language preference.", "error");
       }
     } catch {
       showToast(DEVICE_ERROR_MSG, "error");
@@ -2314,43 +2912,42 @@ function App() {
   // =====================================================================
   // 💸 TRANSACTIONS CRUD & FILTERS (WITH OPTIONAL 80-CHAR REMARK)
   // =====================================================================
-  const addQuickAmount = (delta) => {
-    const current = Number(amount) || 0;
-    setAmount(String(current + delta));
-    setTxErrorMsg("");
-  };
-
-  const handleSubmit = async (type) => {
+  const handleSubmit = async (type, overrides = {}) => {
     if (isSavingTx) return;
     setTxErrorMsg("");
-    if (!title.trim()) {
+    const isEditing = Boolean(editingId) && overrides.forceCreate !== true;
+    const txTitle = (overrides.title !== undefined ? overrides.title : title).trim();
+    const txAmount = Number(overrides.amount !== undefined ? overrides.amount : amount);
+    const txCategory = overrides.category || category;
+    if (!txTitle) {
       setTxErrorMsg("Please enter a title (for example: Grocery, Rent, or Salary).");
       return;
     }
-    if (!amount || Number(amount) <= 0) {
+    if (!Number.isFinite(txAmount) || txAmount <= 0) {
       setTxErrorMsg("Please enter a valid amount greater than ₹0.");
       return;
     }
 
     setIsSavingTx(true);
-    const path = editingId ? `/transactions/${editingId}` : "/transactions";
-    const method = editingId ? "PUT" : "POST";
+    const path = isEditing ? `/transactions/${editingId}` : "/transactions";
+    const method = isEditing ? "PUT" : "POST";
 
     try {
       const r = await authFetch(path, {
         method,
         body: JSON.stringify({
-          title: title.trim(),
-          amount: Number(amount),
+          title: txTitle,
+          amount: txAmount,
           type,
-          category,
-          date,
-          remark: remark.trim().slice(0, 80),
+          category: txCategory,
+          date: overrides.date || date || toISTDateKey(),
+          remark: String(overrides.remark !== undefined ? overrides.remark : remark).trim().slice(0, 80),
         }),
       });
       if (r.ok) {
         const label = type === "income" ? "Income" : type === "expense" ? "Expense" : "Pending";
-        const msg = editingId ? `✅ Updated: ₹${amount} (${label})` : `✅ Saved: ₹${amount} as ${label}`;
+        const displayedAmount = overrides.amount !== undefined ? overrides.amount : amount;
+        const msg = isEditing ? `✅ Updated: ₹${displayedAmount} (${label})` : `✅ Saved: ₹${displayedAmount} as ${label}`;
         setTxSuccessMsg(msg);
         showToast(msg, "success");
         setTimeout(() => setTxSuccessMsg(""), 4000);
@@ -2359,8 +2956,10 @@ function App() {
         setRemark("");
         setEditingId(null);
         setCategory("Other");
-        setDate(new Date().toISOString().split("T")[0]);
+        setDate(toISTDateKey());
+        setShowQuickAddSheet(false);
         fetchAllData(false);
+        return true;
       } else if (!r.revoked) {
         const errText = r.data.message || r.data.error || "Could not save transaction.";
         setTxErrorMsg(errText);
@@ -2372,6 +2971,20 @@ function App() {
     } finally {
       setIsSavingTx(false);
     }
+    return false;
+  };
+
+  const handleEntryTypeChange = (nextType) => setEntryType(nextType);
+
+  const selectQuickRepeat = (entry) => {
+    setTitle(entry.title);
+    setAmount(String(entry.amount));
+    setRemark(entry.remark || "");
+    setCategory(entry.category || "Other");
+    setDate(entry.date || toISTDateKey());
+    setEntryType(entry.type || "expense");
+    setTxErrorMsg("");
+    showToast(t("quickRepeatLoaded"), "success");
   };
 
   const handleEdit = (t) => {
@@ -2380,9 +2993,11 @@ function App() {
     setRemark(t.remark || "");
     setEditingId(t._id || t.id);
     setCategory(t.category || "Other");
-    setDate(t.date ? t.date.substring(0, 10) : new Date().toISOString().split("T")[0]);
+    setEntryType(t.type || "expense");
+    setDate(toISTDateKey(t.date) || toISTDateKey());
     setTxErrorMsg("");
     setActiveTab("home");
+    setShowQuickAddSheet(true);
     setTimeout(() => {
       formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 120);
@@ -2395,7 +3010,8 @@ function App() {
     setEditingId(null);
     setCategory("Other");
     setTxErrorMsg("");
-    setDate(new Date().toISOString().split("T")[0]);
+    setDate(toISTDateKey());
+    setShowQuickAddSheet(false);
   };
 
   const deleteTransaction = async (id) => {
@@ -2410,6 +3026,35 @@ function App() {
       }
     } catch {
       showToast(DEVICE_ERROR_MSG, "error");
+    }
+  };
+
+  const settlePendingTransaction = async (transaction, type) => {
+    const txId = transaction._id || transaction.id;
+    if (settlingTransactionId === txId) return;
+    setSettlingTransactionId(txId);
+    try {
+      const result = await authFetch(`/transactions/${txId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          title: transaction.title,
+          amount: Number(transaction.amount),
+          type,
+          category: transaction.category,
+          date: transaction.date,
+          remark: transaction.remark,
+        }),
+      });
+      if (result.ok) {
+        showToast(type === "income" ? "✅ Pending amount marked received." : "✅ Pending amount marked paid.", "success");
+        fetchAllData(false);
+      } else if (!result.revoked) {
+        showToast(result.data.message || result.data.error || "Could not settle this transaction.", "error");
+      }
+    } catch {
+      showToast(DEVICE_ERROR_MSG, "error");
+    } finally {
+      setSettlingTransactionId(null);
     }
   };
 
@@ -2445,60 +3090,76 @@ function App() {
   };
 
   // =====================================================================
-  // 📄🖼️ DUAL-FORMAT EXPORTS (BULK / FILTERED PDF & JPG + SINGLE RECEIPT)
+  // 🖼️ LIQUID GLASS JPG EXPORTS (FILTERED / ALL RECORDS + SINGLE RECEIPT)
   // =====================================================================
-  const buildStatementHeaderHtml = (subtitle, inc, exp, pend, bal) => `
-    <div style="border-bottom:3px solid #0f172a;padding-bottom:18px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:flex-end;">
+  const buildStatementHeaderHtml = (subtitle, dateRange, inc, exp, pend, bal) => `
+    <header style="display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding-bottom:22px;border-bottom:1px solid rgba(148,163,184,.24);">
       <div>
-        <h1 style="color:#f59e0b;font-size:36px;margin:0 0 4px 0;letter-spacing:-1px;">SUBHAMS <span style="color:#0f172a;">PMMS</span></h1>
-        <p style="color:#64748b;font-size:15px;margin:0;font-weight:700;">${escapeHtml(subtitle)}</p>
+        <div style="font-size:34px;font-weight:900;letter-spacing:-1.6px;"><span style="color:#f59e0b;">Sub</span><span style="color:#0f172a;">hams</span></div>
+        <div style="margin-top:5px;color:#334155;font-size:15px;font-weight:800;">${escapeHtml(subtitle)}</div>
+        <div style="margin-top:8px;color:#64748b;font-size:12px;font-weight:700;">${escapeHtml(translate(language, "dateRange"))}: ${escapeHtml(dateRange)}</div>
       </div>
-      <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;">
-        <div style="border:2px solid #10b981;color:#10b981;padding:5px 12px;border-radius:6px;font-weight:900;font-size:13px;letter-spacing:1.5px;margin-bottom:10px;background:#f0fdf4;">✓ SUBHAMS VERIFIED</div>
-        <p style="color:#94a3b8;font-size:12px;margin:0;">Account: ${escapeHtml(userProfile.username || "User")}</p>
-        <p style="color:#334155;font-size:14px;margin:3px 0 0 0;font-weight:bold;">${formatDateTime(new Date())}</p>
+      <div style="max-width:260px;padding:10px 14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);color:#334155;text-align:right;font-size:13px;font-weight:800;overflow-wrap:anywhere;">
+        ${escapeHtml(translate(language, "accountName"))}<br/>
+        <span style="color:#0f172a;">${escapeHtml(userProfile.username || "User")}</span>
       </div>
-    </div>
-    <div style="display:flex;justify-content:space-between;background:#f8fafc;padding:20px;border-radius:12px;border:1px solid #cbd5e1;margin-bottom:24px;">
-      <div><b style="color:#64748b;font-size:13px;">Total Received</b><br/><span style="color:#10b981;font-size:22px;font-weight:900;">₹${inc.toLocaleString("en-IN")}</span></div>
-      <div><b style="color:#64748b;font-size:13px;">Total Paid</b><br/><span style="color:#ef4444;font-size:22px;font-weight:900;">₹${exp.toLocaleString("en-IN")}</span></div>
-      <div><b style="color:#64748b;font-size:13px;">Total Pending</b><br/><span style="color:#f59e0b;font-size:22px;font-weight:900;">₹${pend.toLocaleString("en-IN")}</span></div>
-      <div style="border-left:2px solid #cbd5e1;padding-left:18px;"><b style="color:#64748b;font-size:13px;">Net Balance</b><br/><span style="color:${bal >= 0 ? "#2563eb" : "#ef4444"};font-size:22px;font-weight:900;">₹${bal.toLocaleString("en-IN")}</span></div>
+    </header>
+    <section style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0 24px;">
+      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.72),rgba(236,253,245,.52));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+        <div style="color:#047857;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "received"))}</div>
+        <div style="margin-top:5px;color:#065f46;font-size:20px;font-weight:900;">₹${inc.toLocaleString("en-IN")}</div>
+      </div>
+      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.72),rgba(254,242,242,.52));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+        <div style="color:#b91c1c;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "paid"))}</div>
+        <div style="margin-top:5px;color:#991b1b;font-size:20px;font-weight:900;">₹${exp.toLocaleString("en-IN")}</div>
+      </div>
+      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.74),rgba(255,251,235,.56));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+        <div style="color:#b45309;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "pending"))}</div>
+        <div style="margin-top:5px;color:#92400e;font-size:20px;font-weight:900;">₹${pend.toLocaleString("en-IN")}</div>
+      </div>
+      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.74),rgba(239,246,255,.56));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+        <div style="color:#1d4ed8;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "netBalance"))}</div>
+        <div style="margin-top:5px;color:${bal >= 0 ? "#1d4ed8" : "#b91c1c"};font-size:20px;font-weight:900;">${bal < 0 ? "-" : ""}₹${Math.abs(bal).toLocaleString("en-IN")}</div>
+      </div>
+    </section>
+    <div style="margin:-11px 0 24px;padding:13px 16px;border:1px solid rgba(255,255,255,.96);border-radius:16px;background:rgba(255,255,255,.58);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.96);">
+      <div style="color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;">${escapeHtml(translate(language, "balanceWords"))}</div>
+      <div style="margin-top:4px;color:#0f172a;font-size:13px;font-weight:800;line-height:1.45;">${escapeHtml(amountInWords(bal, language))}</div>
     </div>`;
 
-  // Remark tucked neatly beneath Title (no extra 6th column -> zero overflow!)
-  const buildRowsHtml = (list) =>
-    list
-      .map((t) => {
-        const isInc = t.type === "income";
-        const isExp = t.type === "expense";
-        const c = isInc ? "#10b981" : isExp ? "#ef4444" : "#f59e0b";
-        const bg = isInc ? "#f0fdf4" : isExp ? "#fef2f2" : "#fffbeb";
-        const remarkSubline = t.remark
-          ? `<div style="font-size:11.5px;color:#475569;font-weight:600;margin-top:3px;word-break:break-word;">Note: ${escapeHtml(t.remark)}</div>`
-          : "";
-        return `<tr style="background:${bg};">
-          <td style="padding:12px 13px;border-radius:8px 0 0 8px;border-left:4px solid ${c};color:#475569;white-space:nowrap;">${escapeHtml(formatDate(t.date))}</td>
-          <td style="padding:12px 13px;max-width:290px;">
-            <div style="font-weight:800;color:#0f172a;word-break:break-word;">${escapeHtml(t.title)}</div>
-            ${remarkSubline}
-          </td>
-          <td style="padding:12px 13px;"><span style="background:#fff;padding:4px 10px;border-radius:12px;font-size:12px;border:1px solid #cbd5e1;white-space:nowrap;">${escapeHtml(t.category || "Other")}</span></td>
-          <td style="padding:12px 13px;font-weight:900;color:${c};white-space:nowrap;">${isInc ? "RECEIVED" : isExp ? "PAID" : "PENDING"}</td>
-          <td style="padding:12px 13px;font-weight:900;text-align:right;color:${c};border-radius:0 8px 8px 0;white-space:nowrap;">₹${Number(t.amount).toLocaleString("en-IN")}</td>
-        </tr>`;
-      })
-      .join("");
+  const buildRowsHtml = (list) => list.map((transaction) => {
+    const isInc = transaction.type === "income";
+    const isExp = transaction.type === "expense";
+    const accent = isInc ? "#059669" : isExp ? "#dc2626" : "#d97706";
+    const tint = isInc ? "rgba(236,253,245,.72)" : isExp ? "rgba(254,242,242,.72)" : "rgba(255,251,235,.78)";
+    const category = transaction.category || "Other";
+    const title = String(transaction.title || "").trim();
+    const duplicateTitle = isDuplicateCategoryTitle(title, category, language);
+    const status = isInc ? "received" : isExp ? "paid" : "pending";
+    const remark = transaction.remark
+      ? `<div style="margin-top:4px;color:#64748b;font-size:11px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;">${escapeHtml(translate(language, "note"))}: ${escapeHtml(transaction.remark)}</div>`
+      : "";
+    return `<tr style="background:${tint};">
+      <td style="padding:12px 10px;border-radius:14px 0 0 14px;color:#475569;font-size:12px;font-weight:700;white-space:nowrap;">${escapeHtml(formatTransactionDate(transaction.date))}</td>
+      <td style="padding:12px 10px;max-width:330px;">
+        <div style="color:#0f172a;font-size:13px;font-weight:800;overflow-wrap:anywhere;">${duplicateTitle ? `${categoryEmoji(category)} ${escapeHtml(translateCategory(language, category))}` : escapeHtml(title || translate(language, "other"))}</div>
+        ${remark}
+      </td>
+      <td style="padding:12px 10px;">${duplicateTitle ? "" : `<span style="display:inline-block;padding:5px 9px;border:1px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(255,255,255,.58);color:#334155;font-size:11px;font-weight:800;white-space:nowrap;">${categoryEmoji(category)} ${escapeHtml(translateCategory(language, category))}</span>`}</td>
+      <td style="padding:12px 10px;"><span style="display:inline-block;padding:5px 9px;border-radius:999px;background:${accent};color:#fff;font-size:10px;font-weight:900;white-space:nowrap;">${escapeHtml(translate(language, status))}</span></td>
+      <td style="padding:12px 10px;border-radius:0 14px 14px 0;color:${accent};font-size:14px;font-weight:900;text-align:right;white-space:nowrap;">₹${Number(transaction.amount).toLocaleString("en-IN")}</td>
+    </tr>`;
+  }).join("");
 
-  const exportStatement = async (format) => {
+  const exportStatement = async () => {
     const sourceList = exportScope === "all" ? allTransactions : transactions;
-    if (sourceList.length === 0) return showToast("No transactions available to download.", "error");
-    setExportingFormat(format);
+    if (sourceList.length === 0) return showToast(translate(language, "noTransactionsToExport"), "error");
+    setExportingFormat("jpg");
 
     if (tokenRef.current) {
       authFetch("/notifications/track-feature", {
         method: "POST",
-        body: JSON.stringify({ feature_name: format === "jpg" ? "jpg_report_downloaded" : "pdf_report_downloaded" }),
+        body: JSON.stringify({ feature_name: "jpg_report_downloaded" }),
       }).catch(() => {});
     }
 
@@ -2506,158 +3167,157 @@ function App() {
     const rExp = sourceList.filter((t) => t.type === "expense").reduce((a, b) => a + Number(b.amount), 0);
     const rPend = sourceList.filter((t) => t.type === "pending").reduce((a, b) => a + Number(b.amount), 0);
     const rBal = rInc - rExp;
-    const scopeLabel = exportScope === "all" ? "Complete Bulk Statement (All History)" : "Specific Filtered Financial Statement";
+    const dates = sourceList
+      .map((transaction) => transaction.date ? toISTDateKey(transaction.date) : "")
+      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+      .sort();
+    const rangeStart = exportScope === "filtered" && filterStartDate ? filterStartDate : dates[0];
+    const rangeEnd = exportScope === "filtered" && filterEndDate ? filterEndDate : dates[dates.length - 1];
+    const dateRange = rangeStart
+      ? `${formatTransactionDate(rangeStart)}${rangeEnd && rangeEnd !== rangeStart ? ` — ${formatTransactionDate(rangeEnd)}` : ""}`
+      : "—";
+    const scopeLabel = translate(language, exportScope === "all" ? "allRecords" : "filteredRecords");
+    const reportDiv = document.createElement("div");
+    reportDiv.style.cssText =
+      "position:fixed;left:-10000px;top:0;width:900px;padding:28px;background:radial-gradient(ellipse at 12% 0%,#dbeafe 0%,transparent 42%),radial-gradient(ellipse at 95% 100%,#d1fae5 0%,transparent 40%),radial-gradient(ellipse at 80% 6%,#fef3c7 0%,transparent 30%),linear-gradient(135deg,#f5f3ff,#eff6ff 55%,#f0fdf4);font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;";
+    reportDiv.innerHTML = `
+      <div style="position:relative;overflow:hidden;padding:28px;border:2px solid rgba(255,255,255,.96);border-radius:24px;background:linear-gradient(155deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.62) 100%);box-shadow:0 24px 58px rgba(15,23,42,.15),inset 0 1.5px 0 rgba(255,255,255,.99);">
+        <div style="position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,.68) 0%,rgba(255,255,255,.18) 18%,transparent 42%,rgba(255,255,255,.12) 100%);"></div>
+        <div style="position:relative;z-index:1;">
+          ${buildStatementHeaderHtml(scopeLabel, dateRange, rInc, rExp, rPend, rBal)}
+          <table style="width:100%;border-collapse:separate;border-spacing:0 9px;text-align:left;font-size:13px;">
+            <thead><tr style="color:#64748b;font-size:11px;text-transform:uppercase;">
+              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "date"))}</th>
+              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "titleAndNote"))}</th>
+              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "category"))}</th>
+              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "status"))}</th>
+              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);text-align:right;">${escapeHtml(translate(language, "amount"))}</th>
+            </tr></thead>
+            <tbody>${buildRowsHtml(sourceList)}</tbody>
+          </table>
+        </div>
+      </div>
+      <div style="padding-top:10px;color:#64748b;font-size:10.5px;text-align:center;">${escapeHtml(translate(language, "manualEntryDisclaimer"))}</div>`;
 
-    if (format === "jpg") {
-      const reportDiv = document.createElement("div");
-      reportDiv.style.cssText =
-        "position:absolute;left:-9999px;width:820px;padding:36px;background:#ffffff;font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;";
-      reportDiv.innerHTML = `
-        ${buildStatementHeaderHtml(scopeLabel, rInc, rExp, rPend, rBal)}
-        <table style="width:100%;border-collapse:separate;border-spacing:0 8px;text-align:left;font-size:14px;">
-          <thead><tr style="color:#475569;font-size:12px;text-transform:uppercase;">
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Date</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Title &amp; Note</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Category</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Status</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;text-align:right;">Amount</th>
-          </tr></thead>
-          <tbody>${buildRowsHtml(sourceList)}</tbody>
-        </table>
-        <div style="margin-top:26px;padding-top:16px;border-top:2px dashed #cbd5e1;text-align:center;color:#64748b;font-size:12px;">
-          <b>Subhams Personal Money Management System</b> • ${sourceList.length} Record(s) • Engineered by Venkata Pavan Kumar
-        </div>`;
-
-      document.body.appendChild(reportDiv);
-      try {
-        const canvas = await html2canvas(reportDiv, { scale: 2, useCORS: true, backgroundColor: "#ffffff" });
-        const link = document.createElement("a");
-        link.download = `Subhams_${exportScope === "all" ? "Bulk" : "Filtered"}_${formatDate(new Date())}.jpg`;
-        link.href = canvas.toDataURL("image/jpeg", 0.94);
-        link.click();
-        showToast("🖼️ High-resolution JPG report downloaded!", "success");
-      } catch {
-        showToast("Could not generate JPG image.", "error");
-      } finally {
-        document.body.removeChild(reportDiv);
-        setExportingFormat("");
-      }
-      return;
+    document.body.appendChild(reportDiv);
+    try {
+      const canvas = await html2canvas(reportDiv, { scale: 2, useCORS: true, backgroundColor: null });
+      const link = document.createElement("a");
+      link.download = `Subhams_${exportScope === "all" ? "All_Records" : "Filtered"}_${toISTDateKey()}.jpg`;
+      link.href = canvas.toDataURL("image/jpeg", 0.94);
+      link.click();
+      showToast(translate(language, "statementSaved"), "success");
+    } catch (error) {
+      console.error("Could not generate statement JPG.", error);
+      showToast("Could not generate JPG image.", "error");
+    } finally {
+      document.body.removeChild(reportDiv);
+      setExportingFormat("");
     }
-
-    // PDF Multi-Page Export (9 items on page 1, 12 on subsequent pages to leave room for remarks)
-    const chunks = [];
-    if (sourceList.length <= 9) {
-      chunks.push(sourceList);
-    } else {
-      chunks.push(sourceList.slice(0, 9));
-      let rem = sourceList.slice(9);
-      while (rem.length > 0) {
-        chunks.push(rem.slice(0, 12));
-        rem = rem.slice(12);
-      }
-    }
-
-    const doc = new jsPDF("p", "mm", "a4");
-    const pdfWidth = doc.internal.pageSize.getWidth();
-    const pdfHeight = doc.internal.pageSize.getHeight();
-
-    for (let i = 0; i < chunks.length; i++) {
-      const reportDiv = document.createElement("div");
-      reportDiv.style.cssText =
-        "position:absolute;left:-9999px;width:800px;min-height:1131px;padding:40px;background:#fff;font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;display:flex;flex-direction:column;";
-
-      const topHtml =
-        i === 0
-          ? buildStatementHeaderHtml(scopeLabel, rInc, rExp, rPend, rBal)
-          : `<div style="border-bottom:2px solid #e2e8f0;padding-bottom:14px;margin-bottom:22px;"><h2 style="color:#1e293b;font-size:21px;margin:0;">SUBHAMS PMMS <span style="color:#94a3b8;font-size:15px;font-weight:normal;">(Page ${i + 1} of ${chunks.length})</span></h2></div>`;
-
-      const footHtml =
-        i === chunks.length - 1
-          ? `<div style="margin-top:auto;padding-top:30px;border-top:2px dashed #cbd5e1;text-align:center;color:#64748b;">
-               <p style="margin:0;font-weight:bold;font-size:14px;">Subhams Personal Money Management System</p>
-               <p style="margin:5px 0 0 0;font-size:12px;">Digitally verified report • Engineered by Venkata Pavan Kumar Amarthaluri.</p>
-             </div>`
-          : "";
-
-      reportDiv.innerHTML = `<div style="flex:1;display:flex;flex-direction:column;">
-        ${topHtml}
-        <table style="width:100%;border-collapse:separate;border-spacing:0 8px;text-align:left;font-size:14px;">
-          <thead><tr style="color:#475569;font-size:12px;text-transform:uppercase;">
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Date</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Title &amp; Note</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Category</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;">Status</th>
-            <th style="padding:0 13px 10px;border-bottom:2px solid #e2e8f0;text-align:right;">Amount</th>
-          </tr></thead>
-          <tbody>${buildRowsHtml(chunks[i])}</tbody>
-        </table>
-        ${footHtml}
-      </div>`;
-
-      document.body.appendChild(reportDiv);
-      try {
-        const canvas = await html2canvas(reportDiv, { scale: 2, useCORS: true });
-        if (i > 0) doc.addPage();
-        doc.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, pdfWidth, pdfHeight);
-      } catch {
-        showToast("Failed to render PDF page.", "error");
-      } finally {
-        document.body.removeChild(reportDiv);
-      }
-    }
-
-    doc.save(`Subhams_${exportScope === "all" ? "Bulk" : "Filtered"}_${formatDate(new Date())}.pdf`);
-    showToast("📄 PDF White Paper downloaded!", "success");
-    setExportingFormat("");
   };
 
-  // Single Transaction Receipt Export (JPG — includes Remark box for instant WhatsApp sharing!)
-  const downloadSingleReceiptJpg = async (t) => {
+  // Single transaction JPG receipt for WhatsApp sharing.
+  const downloadSingleReceiptJpg = async (t, action = "download") => {
     setExportingFormat("receipt");
     const isInc = t.type === "income";
     const isExp = t.type === "expense";
-    const accent = isInc ? "#10b981" : isExp ? "#ef4444" : "#f59e0b";
-    const statusText = isInc ? "RECEIVED / ఆదాయం" : isExp ? "PAID / ఖర్చు" : "PENDING / పెండింగ్";
+    const accent = isInc ? "#059669" : isExp ? "#dc2626" : "#d97706";
+    const statusText = translate(language, isInc ? "received" : isExp ? "paid" : "pending");
+    const category = t.category || "Other";
+    const titleMatchesCategory = isDuplicateCategoryTitle(t.title, category, language);
+    const timestamp = t.created_at || t.createdAt || t.updated_at || t.updatedAt;
+    const dateTime = timestamp ? formatDateTime(timestamp, language) : formatTransactionDate(t.date);
     const remarkBoxHtml = t.remark
-      ? `<div style="background:#eff6ff;border:1px dashed #60a5fa;border-radius:12px;padding:12px 14px;margin-bottom:18px;text-align:left;">
-           <div style="font-size:11px;font-weight:800;color:#2563eb;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:4px;">Note / Remark</div>
-           <div style="font-size:14px;font-weight:700;color:#0f172a;line-height:1.45;word-break:break-word;">${escapeHtml(t.remark)}</div>
+      ? `<div style="margin-top:20px;padding:15px 17px;border:1px solid rgba(255,255,255,.9);border-radius:18px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);text-align:left;">
+           <div style="margin-bottom:5px;color:#64748b;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;">${escapeHtml(translate(language, "note"))}</div>
+           <div style="color:#0f172a;font-size:14px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;">${escapeHtml(t.remark)}</div>
          </div>`
       : "";
 
     const receiptDiv = document.createElement("div");
     receiptDiv.style.cssText =
-      "position:absolute;left:-9999px;width:540px;padding:34px;background:linear-gradient(145deg,#ffffff,#f8fafc);font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;border:2px solid #e2e8f0;";
+      "position:fixed;left:-10000px;top:0;width:560px;padding:26px;background:radial-gradient(ellipse at 12% 0%,#dbeafe 0%,transparent 44%),radial-gradient(ellipse at 100% 100%,#d1fae5 0%,transparent 40%),radial-gradient(ellipse at 80% 6%,#fef3c7 0%,transparent 30%),linear-gradient(135deg,#f5f3ff,#eff6ff 55%,#f0fdf4);font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;";
     receiptDiv.innerHTML = `
-      <div style="text-align:center;border-bottom:2px dashed #cbd5e1;padding-bottom:18px;margin-bottom:22px;">
-        <h1 style="margin:0;color:#f59e0b;font-size:30px;letter-spacing:-1px;">SUBHAMS <span style="color:#0f172a;">PMMS</span></h1>
-        <p style="margin:4px 0 0 0;color:#64748b;font-size:13px;font-weight:700;">Official Transaction Receipt</p>
+      <div style="position:relative;overflow:hidden;padding:26px;border:2px solid rgba(255,255,255,.96);border-radius:24px;background:linear-gradient(155deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.62) 100%);box-shadow:0 24px 58px rgba(15,23,42,.16),inset 0 1.5px 0 rgba(255,255,255,.99);">
+        <div style="position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,.68) 0%,rgba(255,255,255,.18) 18%,transparent 42%,rgba(255,255,255,.12) 100%);"></div>
+        <div style="position:relative;z-index:1;">
+        <header style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:17px;border-bottom:1px solid rgba(148,163,184,.24);">
+          <div style="font-size:28px;font-weight:900;letter-spacing:-1.3px;"><span style="color:#f59e0b;">Sub</span><span style="color:#0f172a;">hams</span></div>
+          <span style="padding:7px 12px;border-radius:999px;background:${accent};color:#fff;font-size:11px;font-weight:900;letter-spacing:.4px;">${escapeHtml(statusText)}</span>
+        </header>
+        <section style="padding:24px 0 18px;text-align:center;">
+          <div style="color:${accent};font-size:42px;font-weight:900;letter-spacing:-1.4px;">₹${Number(t.amount).toLocaleString("en-IN")}</div>
+          <div style="margin-top:8px;color:#475569;font-size:12px;font-weight:700;">${escapeHtml(translate(language, "amountInWordsLabel"))}</div>
+          <div style="margin-top:3px;color:#0f172a;font-size:15px;font-weight:800;line-height:1.5;">${escapeHtml(amountInWords(t.amount, language))}</div>
+          ${titleMatchesCategory || !String(t.title || "").trim() ? "" : `<div style="margin-top:18px;color:#0f172a;font-size:19px;font-weight:900;line-height:1.45;overflow-wrap:anywhere;">${escapeHtml(t.title)}</div>`}
+          <div style="display:inline-flex;align-items:center;gap:7px;margin-top:12px;padding:8px 13px;border:1px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(255,255,255,.58);color:#334155;font-size:12px;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+            <span style="font-size:16px;">${categoryEmoji(category)}</span>${escapeHtml(translateCategory(language, category))}
+          </div>
+        </section>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:15px;border-top:1px solid rgba(148,163,184,.22);">
+          <div style="padding:11px 12px;border:1px solid rgba(255,255,255,.9);border-radius:15px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+            <div style="color:#64748b;font-size:10px;font-weight:800;">${escapeHtml(translate(language, "dateTime"))}</div>
+            <div style="margin-top:4px;color:#0f172a;font-size:12px;font-weight:800;">${escapeHtml(dateTime)}</div>
+          </div>
+          <div style="padding:11px 12px;border:1px solid rgba(255,255,255,.9);border-radius:15px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
+            <div style="color:#64748b;font-size:10px;font-weight:800;">${escapeHtml(translate(language, "accountName"))}</div>
+            <div style="margin-top:4px;color:#0f172a;font-size:12px;font-weight:800;overflow-wrap:anywhere;">${escapeHtml(userProfile.username || "User")}</div>
+          </div>
+        </div>
+        ${remarkBoxHtml}
+        </div>
       </div>
-      <div style="text-align:center;background:#f8fafc;border:1.5px solid ${accent};border-radius:16px;padding:22px;margin-bottom:18px;">
-        <div style="display:inline-block;background:${accent};color:#fff;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:0.8px;margin-bottom:10px;">${statusText}</div>
-        <div style="font-size:40px;font-weight:900;color:${accent};">₹${Number(t.amount).toLocaleString("en-IN")}</div>
-        <div style="font-size:18px;font-weight:800;color:#0f172a;margin-top:6px;word-break:break-word;">${escapeHtml(t.title)}</div>
-      </div>
-      ${remarkBoxHtml}
-      <table style="width:100%;font-size:14px;border-collapse:collapse;margin-bottom:22px;">
-        <tr><td style="padding:9px 4px;color:#64748b;font-weight:700;border-bottom:1px solid #e2e8f0;">Date</td><td style="padding:9px 4px;text-align:right;font-weight:800;border-bottom:1px solid #e2e8f0;">${escapeHtml(formatDate(t.date))}</td></tr>
-        <tr><td style="padding:9px 4px;color:#64748b;font-weight:700;border-bottom:1px solid #e2e8f0;">Category</td><td style="padding:9px 4px;text-align:right;font-weight:800;border-bottom:1px solid #e2e8f0;">${escapeHtml(t.category || "Other")}</td></tr>
-        <tr><td style="padding:9px 4px;color:#64748b;font-weight:700;border-bottom:1px solid #e2e8f0;">Recorded By</td><td style="padding:9px 4px;text-align:right;font-weight:800;border-bottom:1px solid #e2e8f0;">${escapeHtml(userProfile.username || "User")}</td></tr>
-        <tr><td style="padding:9px 4px;color:#64748b;font-weight:700;">Generated At</td><td style="padding:9px 4px;text-align:right;font-weight:700;color:#475569;">${formatDateTime(new Date())}</td></tr>
-      </table>
-      <div style="text-align:center;color:#10b981;font-weight:900;font-size:12px;letter-spacing:1.2px;">✓ VERIFIED BY SUBHAMS NETWORKS</div>`;
+      <div style="padding-top:9px;color:#64748b;font-size:10.5px;text-align:center;">${escapeHtml(translate(language, "manualEntryDisclaimer"))}</div>`;
 
     document.body.appendChild(receiptDiv);
     try {
-      const canvas = await html2canvas(receiptDiv, { scale: 2, useCORS: true, backgroundColor: "#ffffff" });
-      const link = document.createElement("a");
+      const canvas = await html2canvas(receiptDiv, { scale: 2, useCORS: true, backgroundColor: null });
       const safeName = String(t.title || "Receipt").replace(/[^a-z0-9]/gi, "_").slice(0, 24);
-      link.download = `Subhams_Receipt_${safeName}_${formatDate(t.date)}.jpg`;
-      link.href = canvas.toDataURL("image/jpeg", 0.95);
-      link.click();
-      showToast("🖼️ Transaction JPG receipt saved — ready to share!", "success");
-    } catch {
+      const fileName = `Subhams_Receipt_${safeName}_${toISTDateKey(t.date || "")}.jpg`;
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob((result) => {
+          if (result) resolve(result);
+          else reject(new Error("Could not encode the receipt JPG."));
+        }, "image/jpeg", 0.95);
+      });
+      const downloadJpg = () => {
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.download = fileName;
+        link.href = objectUrl;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      };
+      const receiptFile = typeof File === "function" ? new File([blob], fileName, { type: "image/jpeg" }) : null;
+      let canShareFile = false;
+      if (receiptFile && typeof navigator.share === "function" && typeof navigator.canShare === "function") {
+        try {
+          canShareFile = navigator.canShare({ files: [receiptFile] });
+        } catch (capabilityError) {
+          console.error("Could not check JPG sharing support.", capabilityError);
+        }
+      }
+      if (action === "share" && isMobileDevice() && canShareFile) {
+        try {
+          await navigator.share({ files: [receiptFile], title: "Subhams Receipt" });
+          showToast(translate(language, "receiptShared"), "success");
+        } catch (shareError) {
+          if (shareError && (shareError.name === "AbortError" || shareError.name === "NotAllowedError")) {
+            downloadJpg();
+            showToast(translate(language, "receiptSaved"), "success");
+          } else {
+            throw shareError;
+          }
+        }
+      } else {
+        downloadJpg();
+        showToast(translate(language, "receiptSaved"), "success");
+      }
+    } catch (error) {
+      console.error("Could not export receipt JPG.", error);
       showToast("Could not export receipt JPG.", "error");
     } finally {
       document.body.removeChild(receiptDiv);
@@ -2741,51 +3401,54 @@ function App() {
   const pending = allTransactions.filter((t) => t.type === "pending").reduce((a, b) => a + Number(b.amount), 0);
   const balance = income - expense;
 
-  const todayIso = new Date().toISOString().split("T")[0];
+  const todayIso = toISTDateKey();
   const todayIncome = allTransactions
-    .filter((t) => t.type === "income" && String(t.date || "").startsWith(todayIso))
+    .filter((t) => t.type === "income" && toISTDateKey(t.date || "") === todayIso)
     .reduce((a, b) => a + Number(b.amount), 0);
   const todayExpense = allTransactions
-    .filter((t) => t.type === "expense" && String(t.date || "").startsWith(todayIso))
+    .filter((t) => t.type === "expense" && toISTDateKey(t.date || "") === todayIso)
     .reduce((a, b) => a + Number(b.amount), 0);
 
   const fmtMoney = (val) => (hideBalance ? "₹••••" : `₹${Number(val || 0).toLocaleString("en-IN")}`);
+  const fmtInsightMoney = (val) => `₹${Number(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const spendPercent = income > 0 ? Math.min(100, Math.round((expense / income) * 100)) : expense > 0 ? 100 : 0;
+  const savePercent = 100 - spendPercent;
 
   const pieData = [
-    { name: "Income", value: income },
-    { name: "Expense", value: expense },
-    { name: "Pending", value: pending },
+    { name: translate(language, "income"), value: income },
+    { name: translate(language, "expense"), value: expense },
+    { name: translate(language, "pending"), value: pending },
   ];
 
   let smartMsg = null;
   let smartMsgTe = null;
   let insightClass = "insight-blue";
   if (income > 0 || expense > 0) {
-    const topDrain = insights?.topCategory || "Other";
+    const topDrain = translateCategory(language, insights?.topCategory || "Other");
     const topAmount = insights?.amount || 0;
     if (expense > income) {
       const deficit = expense - income;
-      smartMsg = `⚠️ Budget Alert: Expenses exceed income by ₹${deficit}. Top spend: ${topDrain} (₹${topAmount}).`;
-      smartMsgTe = `⚠️ బడ్జెట్ హెచ్చరిక: ఖర్చులు ఆదాయం కంటే ₹${deficit} ఎక్కువగా ఉన్నాయి. ప్రధాన ఖర్చు ${topDrain} (₹${topAmount}).`;
+      smartMsg = `⚠️ Budget Alert: Expenses exceed income by ${fmtInsightMoney(deficit)}. Top spend: ${topDrain} (${fmtInsightMoney(topAmount)}).`;
+      smartMsgTe = `⚠️ బడ్జెట్ హెచ్చరిక: ఖర్చులు ఆదాయం కంటే ${fmtInsightMoney(deficit)} ఎక్కువగా ఉన్నాయి. ప్రధాన ఖర్చు ${topDrain} (${fmtInsightMoney(topAmount)}).`;
       insightClass = "insight-red";
     } else if (income > 0 && expense / income >= 0.7) {
       const pct = Math.round((expense / income) * 100);
-      smartMsg = `⚠️ Caution: You used ${pct}% of income. Only ₹${balance} remains.`;
-      smartMsgTe = `⚠️ జాగ్రత్త: మీ ఆదాయంలో ${pct}% ఖర్చయింది. కేవలం ₹${balance} మాత్రమే మిగిలి ఉంది.`;
+      smartMsg = `⚠️ Caution: You used ${pct}% of income. Only ${fmtInsightMoney(balance)} remains.`;
+      smartMsgTe = `⚠️ జాగ్రత్త: మీ ఆదాయంలో ${pct}% ఖర్చయింది. కేవలం ${fmtInsightMoney(balance)} మాత్రమే మిగిలి ఉంది.`;
       insightClass = "insight-red";
     } else if (income > 0 && expense / income <= 0.4) {
       const pct = 100 - Math.round((expense / income) * 100);
-      smartMsg = `🌟 Wealth Builder: You saved ${pct}% (₹${balance}). Great discipline!`;
-      smartMsgTe = `🌟 అద్భుతమైన పొదుపు: మీరు ${pct}% (₹${balance}) ఆదా చేశారు!`;
+      smartMsg = `🌟 Wealth Builder: You saved ${pct}% (${fmtInsightMoney(balance)}). Great discipline!`;
+      smartMsgTe = `🌟 అద్భుతమైన పొదుపు: మీరు ${pct}% (${fmtInsightMoney(balance)}) ఆదా చేశారు!`;
       insightClass = "insight-green";
     } else if (expense > 0 && income === 0) {
-      smartMsg = `Logged ₹${expense} in expenses with no income recorded yet.`;
-      smartMsgTe = `₹${expense} ఖర్చు నమోదు చేయబడింది, ఇంకా ఆదాయం నమోదు కాలేదు.`;
+      smartMsg = `Logged ${fmtInsightMoney(expense)} in expenses with no income recorded yet.`;
+      smartMsgTe = `${fmtInsightMoney(expense)} ఖర్చు నమోదు చేయబడింది, ఇంకా ఆదాయం నమోదు కాలేదు.`;
       insightClass = "insight-red";
     } else {
       const spendPct = Math.round((expense / income) * 100);
-      smartMsg = `Saved ${100 - spendPct}% | Spent ${spendPct}%. Top expense: ${topDrain} (₹${topAmount}).`;
-      smartMsgTe = `${100 - spendPct}% ఆదా చేశారు | ${spendPct}% ఖర్చు చేశారు. ప్రధాన ఖర్చు: ${topDrain} (₹${topAmount}).`;
+      smartMsg = `Saved ${100 - spendPct}% | Spent ${spendPct}%. Top expense: ${topDrain} (${fmtInsightMoney(topAmount)}).`;
+      smartMsgTe = `${100 - spendPct}% ఆదా చేశారు | ${spendPct}% ఖర్చు చేశారు. ప్రధాన ఖర్చు: ${topDrain} (${fmtInsightMoney(topAmount)}).`;
       insightClass = "insight-blue";
     }
   }
@@ -2815,6 +3478,8 @@ function App() {
     const txId = t._id || t.id;
     const isInc = t.type === "income";
     const isExp = t.type === "expense";
+    const txCategory = t.category || "Other";
+    const titleMatchesCategory = isDuplicateCategoryTitle(t.title, txCategory, language);
     const bgColor = isInc ? "rgba(240, 253, 244, 0.86)" : isExp ? "rgba(254, 242, 242, 0.86)" : "rgba(255, 251, 235, 0.88)";
     const borderColor = isInc ? "#10b981" : isExp ? "#ef4444" : "#f59e0b";
 
@@ -2826,14 +3491,22 @@ function App() {
               {isInc ? "+" : isExp ? "-" : "⏳"} {fmtMoney(t.amount)}
             </b>
             <span style={{ backgroundColor: borderColor, color: "white", padding: "2px 7px", borderRadius: "6px", fontSize: "0.65rem", fontWeight: "800" }}>
-              {isInc ? "RECEIVED" : isExp ? "PAID" : "PENDING"}
+              {isInc ? translate(language, "received").toUpperCase() : isExp ? translate(language, "paid").toUpperCase() : translate(language, "pending").toUpperCase()}
             </span>
           </div>
           <div style={{ color: "#0f172a", fontSize: "0.94rem", marginTop: "4px", fontWeight: "700", wordBreak: "break-word" }}>
-            {t.title}
-            <span style={{ background: "rgba(255,255,255,0.92)", padding: "2px 8px", borderRadius: "999px", fontSize: "0.72rem", marginLeft: "6px", color: "#475569", border: "1px solid #e2e8f0", fontWeight: "600" }}>
-              {t.category || "Other"}
-            </span>
+            {titleMatchesCategory ? (
+              <span style={{ background: "rgba(255,255,255,0.92)", padding: "3px 9px", borderRadius: "999px", fontSize: "0.78rem", color: "#334155", border: "1px solid #e2e8f0", fontWeight: "700" }}>
+                {categoryEmoji(txCategory)} {translateCategory(language, txCategory)}
+              </span>
+            ) : (
+              <>
+                {t.title}
+                <span style={{ background: "rgba(255,255,255,0.92)", padding: "2px 8px", borderRadius: "999px", fontSize: "0.72rem", marginLeft: "6px", color: "#475569", border: "1px solid #e2e8f0", fontWeight: "600" }}>
+                  {categoryEmoji(txCategory)} {translateCategory(language, txCategory)}
+                </span>
+              </>
+            )}
           </div>
           {t.remark && (
             <div style={{ display: "flex", alignItems: "flex-start", gap: "5px", marginTop: "4px", fontSize: "0.78rem", color: "#475569", fontWeight: "600", wordBreak: "break-word", lineHeight: "1.35" }}>
@@ -2843,15 +3516,32 @@ function App() {
           )}
           <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px", fontWeight: "600" }}>{formatDate(t.date)}</div>
         </div>
-        <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+        <div className="history-item-actions">
           <button
-            title="Download Single JPG Receipt"
+            title={translate(language, "downloadReceiptJpg")}
             disabled={exportingFormat !== ""}
-            onClick={() => downloadSingleReceiptJpg(t)}
+            onClick={() => {
+              if (isMobileDevice() && supportsReceiptFileShare()) {
+                setReceiptActionMenuId((current) => current === txId ? null : txId);
+              } else {
+                setReceiptActionMenuId(null);
+                downloadSingleReceiptJpg(t, "download");
+              }
+            }}
             style={{ border: "1px solid #a7f3d0", background: "#fff", color: "#059669", borderRadius: "10px", padding: "8px 9px", minHeight: "38px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}
           >
             <ImageIcon size={14} />
           </button>
+          {receiptActionMenuId === txId && (
+            <div className="receipt-action-menu" role="group" aria-label={translate(language, "downloadReceiptJpg")}>
+              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setReceiptActionMenuId(null); downloadSingleReceiptJpg(t, "share"); }}>
+                <Share2 size={14} /> {t("shareReceipt")}
+              </button>
+              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setReceiptActionMenuId(null); downloadSingleReceiptJpg(t, "download"); }}>
+                <ImageIcon size={14} /> {t("saveReceiptJpg")}
+              </button>
+            </div>
+          )}
           <button
             title="Edit"
             onClick={() => handleEdit(t)}
@@ -2866,6 +3556,16 @@ function App() {
           >
             <Trash2 size={14} />
           </button>
+          {!isInc && !isExp && (
+            <div className="pending-settlement-actions">
+              <button type="button" disabled={settlingTransactionId === txId} onClick={() => settlePendingTransaction(t, "income")}>
+                {settlingTransactionId === txId ? "…" : translate(language, "receivedAction")}
+              </button>
+              <button type="button" disabled={settlingTransactionId === txId} onClick={() => settlePendingTransaction(t, "expense")}>
+                {settlingTransactionId === txId ? "…" : translate(language, "paidAction")}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -2916,10 +3616,10 @@ function App() {
         te: "మీ నిల్వను అసలైన రూపాయి నోట్లు మరియు నాణేల రూపంలో చూడండి.",
       },
       {
-        icon: "📄",
-        title: "PDF & JPG Receipts / సులభమైన రసీదులు",
-        en: "Save all records, filtered dates, or a 1-tap JPG receipt with your note for WhatsApp.",
-        te: "మొత్తం చరిత్ర లేదా ఒక్క లావాదేవీ రసీదును PDF / JPG లో సేవ్ చేసి వాట్సాప్‌లో షేర్ చేయండి.",
+        icon: "🖼️",
+        title: "Liquid Glass JPG Receipts / సులభమైన రసీదులు",
+        en: "Save filtered or all records as a Liquid Glass JPG statement, or share a one-tap receipt.",
+        te: "ఫిల్టర్ చేసిన లేదా అన్ని రికార్డులను JPG స్టేట్‌మెంట్‌గా సేవ్ చేయండి లేదా ఒక్క ట్యాప్‌తో రసీదును షేర్ చేయండి.",
       },
       {
         icon: "🛡️",
@@ -2960,10 +3660,18 @@ function App() {
         <div className="auth-layout fade-up">
           {/* LEFT SIDE GUIDE BANNER (ENGLISH + TELUGU, NON-TECHNICAL) */}
           <div className="auth-guide-card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
-              <div>
+            <button
+              type="button"
+              className="auth-guide-header auth-guide-header-toggle"
+              onClick={() => setShowLoginGuide(!showLoginGuide)}
+              aria-expanded={showLoginGuide}
+            >
+              <span className="auth-guide-expand-indicator">
+                {showLoginGuide ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              </span>
+              <span className="auth-guide-header-content">
                 <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(250, 204, 21, 0.18)", color: "#fde047", padding: "4px 11px", borderRadius: "999px", fontSize: "11px", fontWeight: "800", letterSpacing: "0.6px", marginBottom: "8px" }}>
-                  ✨ WHAT&apos;S NEW • కొత్త ఫీచర్లు
+                  ✨ {t("whatNew").toUpperCase()} • కొత్త ఫీచర్లు
                 </div>
                 <h2 style={{ margin: "0 0 4px 0", fontSize: "clamp(1.25rem, 3vw, 1.6rem)", fontWeight: "900", color: "#ffffff" }}>
                   Simple, Private Money Tracking
@@ -2971,16 +3679,8 @@ function App() {
                 <p style={{ margin: 0, fontSize: "13px", color: "#cbd5e1" }}>
                   మీ డబ్బు లెక్కలు సులభంగా మరియు సురక్షితంగా చూసుకోండి.
                 </p>
-              </div>
-              <button
-                type="button"
-                className="auth-guide-mobile-toggle"
-                onClick={() => setShowLoginGuide(!showLoginGuide)}
-                style={{ background: "rgba(255,255,255,0.14)", color: "#fff", border: "1px solid rgba(255,255,255,0.22)", borderRadius: "10px", padding: "8px 10px", cursor: "pointer", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: "700", flexShrink: 0 }}
-              >
-                {showLoginGuide ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </button>
-            </div>
+              </span>
+            </button>
 
             <div
               className="auth-guide-items"
@@ -3047,60 +3747,59 @@ function App() {
               </div>
             )}
 
-            {/* 1. SIGN IN FORM WITH DIRECT 6-DIGIT EMAIL OTP BOX */}
+            {/* 1. TWO-STEP SIGN IN: CREDENTIALS FIRST, THEN EMAIL OTP */}
             {authMode === "login" && (
-              <form onSubmit={login} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <input className="input-field" autoComplete="username" placeholder="Username or Email" value={username} onChange={(e) => { setUsername(e.target.value); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
+              <form onSubmit={(event) => { if (loginOtpSent) login(event); else { event.preventDefault(); handleSendLoginOtp(); } }} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
+                <input className="input-field" autoComplete="username" placeholder="Username or Email" value={username} onChange={(e) => { setUsername(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
 
                 <div style={{ position: "relative" }}>
-                  <input className="input-field" style={{ paddingRight: "46px" }} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => { setPassword(e.target.value); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
+                  <input className="input-field" style={{ paddingRight: "46px" }} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => { setPassword(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
                   <button type="button" aria-label="Toggle password visibility" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
 
-                <div style={{ display: "flex", gap: "8px", alignItems: "stretch" }}>
-                  <input
-                    className="input-field"
-                    style={{ flex: 1, letterSpacing: "4px", fontWeight: "800", textAlign: "center" }}
-                    placeholder="6-Digit Email OTP"
-                    maxLength={6}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={loginOtp}
-                    onChange={(e) => { setLoginOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }}
-                    disabled={lockoutTimer > 0 || authBusy}
-                  />
+                {!loginOtpSent ? (
                   <button
                     type="button"
                     onClick={handleSendLoginOtp}
-                    disabled={lockoutTimer > 0 || loginOtpBusy || loginOtpCooldown > 0}
-                    style={{
-                      padding: "0 14px",
-                      minWidth: "106px",
-                      borderRadius: "14px",
-                      border: "none",
-                      fontWeight: "800",
-                      fontSize: "13px",
-                      cursor: loginOtpBusy || loginOtpCooldown > 0 ? "not-allowed" : "pointer",
-                      background: loginOtpCooldown > 0 ? "#e2e8f0" : "linear-gradient(135deg, #f59e0b, #d97706)",
-                      color: loginOtpCooldown > 0 ? "#64748b" : "#ffffff",
-                      whiteSpace: "nowrap",
-                    }}
+                    disabled={lockoutTimer > 0 || loginOtpBusy}
+                    style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || loginOtpBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: lockoutTimer > 0 || loginOtpBusy ? "not-allowed" : "pointer" }}
                   >
-                    {loginOtpBusy ? "Sending..." : loginOtpCooldown > 0 ? `Wait ${loginOtpCooldown}s` : loginOtpSent ? "Resend OTP" : "Get OTP"}
+                    {loginOtpBusy ? (language === "te" ? "ధృవీకరిస్తోంది…" : "Checking credentials…") : `${t("continue")} →`}
                   </button>
-                </div>
+                ) : (
+                  <div className="fade-up login-otp-step">
+                    <input
+                      className="input-field"
+                      style={{ letterSpacing: "7px", fontWeight: "900", textAlign: "center", fontSize: "22px" }}
+                      placeholder="6-Digit Email OTP"
+                      maxLength={6}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={loginOtp}
+                      onChange={(e) => { setLoginOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }}
+                      disabled={lockoutTimer > 0 || authBusy}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendLoginOtp}
+                      disabled={lockoutTimer > 0 || loginOtpBusy || loginOtpCooldown > 0}
+                      style={{ padding: "11px", minHeight: "42px", borderRadius: "12px", border: "1px solid #cbd5e1", fontWeight: "800", fontSize: "13px", cursor: loginOtpBusy || loginOtpCooldown > 0 ? "not-allowed" : "pointer", background: loginOtpCooldown > 0 ? "#e2e8f0" : "#fff", color: loginOtpCooldown > 0 ? "#64748b" : "#2563eb" }}
+                    >
+                      {loginOtpBusy ? (language === "te" ? "పంపుతోంది…" : "Sending…") : loginOtpCooldown > 0 ? `${loginOtpCooldown}s` : `${t("resend")} OTP`}
+                    </button>
+                    <button type="submit" disabled={lockoutTimer > 0 || authBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || authBusy ? "#94a3b8" : "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: lockoutTimer > 0 || authBusy ? "not-allowed" : "pointer", boxShadow: "0 8px 20px rgba(37, 99, 235, 0.32)" }}>
+                      {authBusy ? "Verifying..." : t("verifySignIn")}
+                    </button>
+                  </div>
+                )}
 
                 <div style={{ textAlign: "right" }}>
                   <span style={{ fontSize: "13px", color: "#2563eb", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("forgot")}>
                     Forgot Password?
                   </span>
                 </div>
-
-                <button type="submit" disabled={lockoutTimer > 0 || authBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || authBusy ? "#94a3b8" : "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: lockoutTimer > 0 || authBusy ? "not-allowed" : "pointer", boxShadow: "0 8px 20px rgba(37, 99, 235, 0.32)" }}>
-                  {authBusy ? "Verifying..." : "Verify OTP & Sign In"}
-                </button>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#94a3b8", fontSize: "12px", fontWeight: "700" }}>
                   <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} /> OR CONTINUE WITH <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
@@ -3208,6 +3907,7 @@ function App() {
         <div className="orb orb-1" />
         <div className="orb orb-2" />
         <div className="orb orb-3" />
+        <div className="orb orb-4" />
       </div>
 
       {expiryWarning && (
@@ -3225,13 +3925,13 @@ function App() {
       {showSecurityFeatures && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.9)", backdropFilter: "blur(14px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 99999, padding: "20px" }}>
           <GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="NETWORKS" backIcon="🛡️" backSubtitle="Protected" iconColor="#10b981" />
-          <div className="fade-up" style={{ background: "rgba(255,255,255,0.96)", padding: "24px", borderRadius: "22px", width: "100%", maxWidth: "380px", textAlign: "center" }}>
+          <div className="fade-up liquid-glass-panel" style={{ background: "rgba(255,255,255,0.96)", padding: "24px", borderRadius: "22px", width: "100%", maxWidth: "380px", textAlign: "center" }}>
             <h2 style={{ margin: "0 0 16px 0", color: "#0f172a", fontSize: "18px" }}>🛡️ Subhams Security Protocols</h2>
             <div style={{ textAlign: "left", color: "#334155", fontSize: "14px", lineHeight: "1.9", marginBottom: "20px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Email OTP Verified Login &amp; Actions</div>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Instant Remove &amp; Permanent Block</div>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Local Biometric App Lock</div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Verified PDF &amp; JPG Receipts</div>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> One-tap Liquid Glass JPG Receipts</div>
             </div>
             <div style={{ display: "flex", gap: "10px" }}>
               <button onClick={() => { setShowSecurityFeatures(false); openSettings("security"); }} style={{ flex: 1, padding: "12px", background: "#0f172a", color: "white", border: "none", borderRadius: "11px", fontWeight: "700", cursor: "pointer" }}>
@@ -3247,42 +3947,61 @@ function App() {
 
       <div className="marquee-container">
         <div className="marquee-text">
-          🚀 Welcome to Subhams PMMS! Live Indian Rupee Vault, Optional Notes on Receipts, Dual PDF + JPG Exports &amp; Full Device Control. — Venkata Pavan Kumar.
+          🚀 Welcome to Subhams PMMS! Live Indian Rupee Vault, One-tap Liquid Glass JPG Receipts &amp; Full Device Control. — Venkata Pavan Kumar.
         </div>
       </div>
 
       {/* NAVBAR (CLEAN DEVICES PILL — NO MULTI-OTP CLUTTER) */}
       <nav className="nav-bar">
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }} onClick={() => setActiveTab("home")}>
+        <div className="navbar-brand" onClick={() => setActiveTab("home")}>
           <h2 className="brand-logo" style={{ fontSize: "1.55rem" }}>Subhams</h2>
-          <span style={{ fontSize: "10px", fontWeight: "800", background: "rgba(250, 204, 21, 0.16)", color: "#facc15", padding: "3px 7px", borderRadius: "6px" }}>PMMS</span>
+          <button
+            type="button"
+            className="nav-security-coin"
+            title="Subhams Security Protocols"
+            aria-label="Open security protocols"
+            style={{ display: "inline-flex", width: "32px", height: "32px", flexShrink: 0, marginLeft: "8px", padding: 0, perspective: "600px" }}
+            onClick={(event) => { event.stopPropagation(); setShowSecurityFeatures(true); }}
+          >
+            <span className="coin-inner" style={{ display: "block", position: "relative", width: "100%", height: "100%", transformStyle: "preserve-3d" }}>
+              <span className="coin-front" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", border: "2px solid #fef08a", borderRadius: "50%", background: "linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #b45309 100%)", boxShadow: "0 4px 12px rgba(217,119,6,.35)", color: "#fff", WebkitTextFillColor: "#fff", fontSize: "18px", fontWeight: 900 }}>₹</span>
+              <span className="coin-back" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", border: "2px solid #fef08a", borderRadius: "50%", background: "linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #b45309 100%)", boxShadow: "0 4px 12px rgba(217,119,6,.35)", color: "#fff", WebkitTextFillColor: "#fff", fontSize: "6px", fontWeight: 900 }}>PMMS</span>
+            </span>
+          </button>
         </div>
 
         <div className="desktop-tabs">
-          <button className={`desktop-tab-btn ${activeTab === "home" ? "active" : ""}`} onClick={() => setActiveTab("home")}><Home size={15} /> Home</button>
-          <button className={`desktop-tab-btn ${activeTab === "history" ? "active" : ""}`} onClick={() => setActiveTab("history")}><List size={15} /> History</button>
-          <button className={`desktop-tab-btn ${activeTab === "analytics" ? "active" : ""}`} onClick={() => setActiveTab("analytics")}><BarChart2 size={15} /> Analytics</button>
-          <button className={`desktop-tab-btn ${activeTab === "calculator" ? "active" : ""}`} onClick={() => setActiveTab("calculator")}><Calculator size={15} /> Interest</button>
+          <button className={`desktop-tab-btn ${activeTab === "home" ? "active" : ""}`} onClick={() => setActiveTab("home")}><Home size={15} /> {t("home")}</button>
+          <button className={`desktop-tab-btn ${activeTab === "history" ? "active" : ""}`} onClick={() => setActiveTab("history")}><List size={15} /> {t("history")}</button>
+          <button className={`desktop-tab-btn ${activeTab === "analytics" ? "active" : ""}`} onClick={() => setActiveTab("analytics")}><BarChart2 size={15} /> {t("analytics")}</button>
+          <button className={`desktop-tab-btn ${activeTab === "calculator" ? "active" : ""}`} onClick={() => setActiveTab("calculator")}><Calculator size={15} /> {t("interest")}</button>
         </div>
 
-        <div style={{ display: "flex", gap: "7px", alignItems: "center" }}>
-          {userProfile.email === "pavanvenkat63@gmail.com" && (
-            <button onClick={() => setIsAdminView(true)} style={{ padding: "7px 10px", background: "#f59e0b", color: "#0f172a", border: "none", borderRadius: "9px", fontWeight: "900", cursor: "pointer", fontSize: "11.5px" }}>
+        <div className="navbar-actions">
+          <button type="button" className="navbar-add-button" onClick={() => setShowQuickAddSheet(true)}><span>+</span> {t("addEntry")}</button>
+          <button type="button" className="navbar-language-button" onClick={() => updateLanguagePreference(language === "te" ? "en" : "te")} aria-label={t("switchLanguage")}>
+            <span className={`language-choice${language === "en" ? " active" : ""}`}>EN</span>
+            <span aria-hidden="true">/</span>
+            <span className={`language-choice${language === "te" ? " active" : ""}`}>తె</span>
+          </button>
+          {ADMIN_EMAIL && String(userProfile.email || "").trim().toLowerCase() === ADMIN_EMAIL && (
+            <button className="admin-nav-button" onClick={() => setIsAdminView(true)} style={{ padding: "7px 10px", background: "#f59e0b", color: "#0f172a", border: "none", borderRadius: "9px", fontWeight: "900", cursor: "pointer", fontSize: "11.5px" }}>
               ⚙️ Admin
             </button>
           )}
           <button
-            onClick={() => openSettings("security")}
-            style={{
-              display: "inline-flex", alignItems: "center", gap: "5px", padding: "7px 11px", borderRadius: "999px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer",
-              background: "rgba(16, 185, 129, 0.2)",
-              color: "#6ee7b7",
-              border: "1px solid rgba(16, 185, 129, 0.45)",
-            }}
+            type="button"
+            className="navbar-voice-button"
+            onClick={() => setShowVoiceAssistant(true)}
+            aria-label={t("voiceButton")}
+            aria-haspopup="dialog"
+            aria-expanded={showVoiceAssistant}
+            title={t("voiceButton")}
           >
-            <Shield size={14} /> <span>Devices</span>
+            <Mic size={16} aria-hidden="true" />
+            <span>{t("voiceButton")}</span>
           </button>
-          <button onClick={() => openSettings("profile")} aria-label="Open Settings" style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", background: "rgba(255,255,255,0.12)", padding: "4px 10px 4px 4px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.24)", color: "white" }}>
+          <button className="navbar-profile-button" onClick={() => openSettings("profile")} aria-label="Open Settings" style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", background: "rgba(255,255,255,0.68)", padding: "4px 10px 4px 4px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.32)", color: "#334155" }}>
             <div style={{ width: "29px", height: "29px", borderRadius: "50%", background: "linear-gradient(135deg, #f59e0b, #fde047)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "900", color: "#0f172a", fontSize: "14px", textTransform: "uppercase" }}>
               {userProfile.username ? userProfile.username.charAt(0) : <User size={15} />}
             </div>
@@ -3294,17 +4013,17 @@ function App() {
       {/* SETTINGS MODAL (MULTI-DEVICE TOGGLE & TECHNICAL LABELS REMOVED) */}
       {showProfileModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.65)", backdropFilter: "blur(10px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, padding: "14px" }}>
-          <div className="fade-up" style={{ background: "rgba(255,255,255,0.92)", backdropFilter: "blur(28px)", WebkitBackdropFilter: "blur(28px)", borderRadius: "26px", width: "100%", maxWidth: "500px", maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", border: "1.5px solid rgba(255,255,255,0.96)", boxShadow: "0 28px 60px rgba(0,0,0,0.35)" }}>
+          <div className="fade-up liquid-glass-panel" style={{ background: "rgba(255,255,255,0.92)", backdropFilter: "blur(28px)", WebkitBackdropFilter: "blur(28px)", borderRadius: "26px", width: "100%", maxWidth: "500px", maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", border: "1.5px solid rgba(255,255,255,0.96)", boxShadow: "0 28px 60px rgba(0,0,0,0.35)" }}>
             <div style={{ padding: "18px 20px 14px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h2 style={{ margin: 0, fontSize: "19px", display: "flex", alignItems: "center", gap: "8px" }}><Settings size={20} color="#2563eb" /> Settings</h2>
+              <h2 style={{ margin: 0, fontSize: "19px", display: "flex", alignItems: "center", gap: "8px" }}><Settings size={20} color="#2563eb" /> {t("settings")}</h2>
               <button onClick={() => setShowProfileModal(false)} style={{ background: "#f1f5f9", border: "none", borderRadius: "50%", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><X size={18} /></button>
             </div>
 
             <div style={{ display: "flex", gap: "6px", padding: "10px 18px", background: "rgba(248,250,252,0.8)", borderBottom: "1px solid #e2e8f0" }}>
               {[
-                { id: "profile", label: "Profile", icon: <User size={14} /> },
-                { id: "alerts", label: "Alerts", icon: <Bell size={14} /> },
-                { id: "security", label: "Devices & Security", icon: <Shield size={14} /> },
+                { id: "profile", label: t("profile"), icon: <User size={14} /> },
+                { id: "alerts", label: t("alerts"), icon: <Bell size={14} /> },
+                { id: "security", label: t("devicesSecurity"), icon: <Shield size={14} /> },
               ].map((t) => (
                 <button key={t.id} onClick={() => { setSettingsTab(t.id); if (t.id === "security") fetchSessions(); }} style={{ flex: 1, padding: "9px 6px", borderRadius: "10px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px", background: settingsTab === t.id ? "#0f172a" : "transparent", color: settingsTab === t.id ? "#fff" : "#64748b" }}>
                   {t.icon} {t.label}
@@ -3316,20 +4035,20 @@ function App() {
               {settingsTab === "profile" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "block" }}>Registered Email</label>
+                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "block" }}>{t("registeredEmail")}</label>
                     <div style={{ padding: "12px 14px", background: "#f1f5f9", borderRadius: "11px", color: "#475569", fontSize: "14px", border: "1px dashed #cbd5e1", display: "flex", alignItems: "center", gap: "8px", wordBreak: "break-all" }}>
                       <Mail size={15} style={{ flexShrink: 0 }} /> {userProfile.email || "Authenticated"}
                     </div>
                   </div>
                   <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>Display Name</label>
+                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>{t("displayName")}</label>
                     <input className="input-field" type="text" value={editName} onChange={(e) => setEditName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && updateProfileName()} />
                   </div>
                   <button onClick={updateProfileName} style={{ padding: "13px", background: "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-                    <Check size={18} /> Save Display Name
+                    <Check size={18} /> {t("saveName")}
                   </button>
                   <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>Notification &amp; Chart Language / భాష</label>
+                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>{t("language")}</label>
                     <select className="input-field" value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)}>
                       <option value="en">English</option>
                       <option value="te">తెలుగు (Telugu)</option>
@@ -3338,8 +4057,8 @@ function App() {
 
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 14px", background: "#f8fafc", borderRadius: "13px", border: "1px solid #e2e8f0" }}>
                     <div>
-                      <p style={{ margin: 0, fontSize: "13.5px", fontWeight: "800" }}>Liquid Glass Animations</p>
-                      <p style={{ margin: "2px 0 0 0", fontSize: "11.5px", color: "#64748b" }}>Turn OFF for minimal / battery-saver mode</p>
+                      <p style={{ margin: 0, fontSize: "13.5px", fontWeight: "800" }}>{t("animations")}</p>
+                      <p style={{ margin: "2px 0 0 0", fontSize: "11.5px", color: "#64748b" }}>{t("batterySaver")}</p>
                     </div>
                     <button onClick={toggleAnimations} style={{ padding: "7px 14px", background: animationsEnabled ? "#10b981" : "#94a3b8", color: "white", border: "none", borderRadius: "999px", fontWeight: "800", cursor: "pointer", fontSize: "12px" }}>
                       {animationsEnabled ? "ON" : "OFF"}
@@ -3516,28 +4235,27 @@ function App() {
             {/* CLEAN GREETING HEADER (NO DUPLICATE INTEREST/DEVICES BUTTONS) */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
               <h2 style={{ margin: 0, fontSize: "clamp(1.4rem, 5vw, 1.75rem)", fontWeight: "900" }}>
-                Hello, <span style={{ color: "#2563eb" }}>{userProfile.username || "User"}</span> 👋
+                {t("hello")}, <span style={{ color: "#2563eb" }}>{userProfile.username || "User"}</span> 👋
               </h2>
               <span style={{ fontSize: "12.5px", fontWeight: "800", background: "rgba(255,255,255,0.78)", border: "1px solid rgba(255,255,255,0.96)", padding: "6px 12px", borderRadius: "999px", color: "#0f172a", boxShadow: "0 4px 12px rgba(15,23,42,0.05)" }}>
-                Today: <span style={{ color: "#059669" }}>+{fmtMoney(todayIncome)}</span> / <span style={{ color: "#dc2626" }}>-{fmtMoney(todayExpense)}</span>
+                {t("today")}: <span style={{ color: "#059669" }}>+{fmtMoney(todayIncome)}</span> / <span style={{ color: "#dc2626" }}>-{fmtMoney(todayExpense)}</span>
               </span>
             </div>
 
-            {/* BALANCED 2-COLUMN REAL INDIAN NOTES & COINS VAULT */}
-            <IndianCurrencyVisualizer
+            <CurrencyVault
               balance={balance}
               hideBalance={hideBalance}
               animationsEnabled={animationsEnabled}
+              language={language}
               onTogglePrivacy={togglePrivacyMode}
               onToggleAnimations={toggleAnimations}
-              onOpenSecurityProtocols={() => setShowSecurityFeatures(true)}
             />
 
             {!pushEnabled && (
               <div style={{ background: "linear-gradient(135deg, rgba(37,99,235,0.88), rgba(49,46,129,0.92))", backdropFilter: "blur(16px)", borderRadius: "20px", padding: "16px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", color: "white", flexWrap: "wrap", gap: "12px", border: "1px solid rgba(255,255,255,0.24)" }}>
                 <div>
-                  <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", display: "flex", alignItems: "center", gap: "8px" }}><Bell size={17} color="#fde047" /> Enable 8 PM Smart Reminders</h3>
-                  <p style={{ margin: 0, fontSize: "12.5px", color: "#dbeafe" }}>Daily reminder in English or Telugu so you never miss logging spending.</p>
+                  <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", display: "flex", alignItems: "center", gap: "8px" }}><Bell size={17} color="#fde047" /> {t("smartReminders")}</h3>
+                  <p style={{ margin: 0, fontSize: "12.5px", color: "#dbeafe" }}>{t("reminderDescription")}</p>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <select value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)} style={{ padding: "8px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", fontSize: "13px", fontWeight: "700", background: "rgba(0,0,0,0.25)", color: "white" }}>
@@ -3545,110 +4263,77 @@ function App() {
                     <option value="te" style={{ color: "black" }}>తెలుగు</option>
                   </select>
                   <button disabled={isProcessingPush} onClick={setupPushNotifications} style={{ background: "white", color: "#1e3a8a", border: "none", padding: "9px 16px", borderRadius: "10px", fontWeight: "800", fontSize: "13px", cursor: "pointer" }}>
-                    {isProcessingPush ? "⏳..." : "Enable"}
+                    {isProcessingPush ? "⏳..." : t("enable")}
                   </button>
                 </div>
               </div>
             )}
 
-            {/* 4 METRIC CARDS + MOBILE-ONLY 2x2 CENTER COIN (ZERO LAPTOP CLIPPING!) */}
             <div className="dashboard-grid">
-              <div className="metric-card"><div className="metric-title">INCOME<br />ఆదాయం</div><div className="metric-value" style={{ color: "#059669" }}>{fmtMoney(income)}</div></div>
-              <div className="metric-card"><div className="metric-title">EXPENSE<br />ఖర్చు</div><div className="metric-value" style={{ color: "#dc2626" }}>{fmtMoney(expense)}</div></div>
-              <div className="metric-card"><div className="metric-title">PENDING<br />పెండింగ్</div><div className="metric-value" style={{ color: "#d97706" }}>{fmtMoney(pending)}</div></div>
-              <div className="metric-card" style={{ background: balance >= 0 ? "rgba(240,253,244,0.82)" : "rgba(254,242,242,0.82)" }}><div className="metric-title">BALANCE<br />నిల్వ</div><div className="metric-value" style={{ color: balance >= 0 ? "#2563eb" : "#dc2626" }}>{balance < 0 && !hideBalance ? `-₹${Math.abs(balance).toLocaleString("en-IN")}` : fmtMoney(balance)}</div></div>
-              <div className="coin-wrapper-mobile" style={{ cursor: "pointer" }} onClick={() => setShowSecurityFeatures(true)}>
-                <div className="coin-inner"><div className="coin-front">₹</div><div className="coin-back">SUBHAMS<br />PMMS</div></div>
-              </div>
+              <div className="metric-card"><div className="metric-title">{t("income").toUpperCase()}</div><div className="metric-value" style={{ color: "#059669" }}>{fmtMoney(income)}</div></div>
+              <div className="metric-card"><div className="metric-title">{t("expense").toUpperCase()}</div><div className="metric-value" style={{ color: "#dc2626" }}>{fmtMoney(expense)}</div></div>
+              <div className="metric-card"><div className="metric-title">{t("pending").toUpperCase()}</div><div className="metric-value" style={{ color: "#d97706" }}>{fmtMoney(pending)}</div></div>
+              <div className="metric-card" style={{ background: balance >= 0 ? "rgba(240,253,244,0.82)" : "rgba(254,242,242,0.82)" }}><div className="metric-title">{t("balance").toUpperCase()}</div><div className="metric-value" style={{ color: balance >= 0 ? "#2563eb" : "#dc2626" }}>{balance < 0 && !hideBalance ? `-₹${Math.abs(balance).toLocaleString("en-IN")}` : fmtMoney(balance)}</div></div>
             </div>
 
             {smartMsg && (
               <div className="glass-card" style={{ padding: "12px", marginBottom: "18px" }}>
                 <div className={insightClass}>
-                  <h4 style={{ margin: "0 0 6px 0", fontSize: "14.5px" }}>💡 Subhams Insights</h4>
-                  <div style={{ lineHeight: "1.55", fontSize: "13.5px", fontWeight: "600" }}>{smartMsg}<div style={{ opacity: 0.88, fontSize: "12.5px", marginTop: "4px" }}>{smartMsgTe}</div></div>
+                  <h4 style={{ margin: "0 0 6px 0", fontSize: "14.5px" }}>💡 {t("insights")}</h4>
+                  <div style={{ lineHeight: "1.55", fontSize: "13.5px", fontWeight: "600" }}>{language === "te" ? smartMsgTe : smartMsg}</div>
+                  <div className="insight-progress">
+                    <div className="insight-progress-labels">
+                      <span>{t("spendVsSave")}</span>
+                      <span>{t("spent")} {spendPercent}% · {t("saved")} {savePercent}%</span>
+                    </div>
+                    <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spendPercent}%, ${t("saved")} ${savePercent}%`}>
+                      <span className="insight-progress-spend" style={{ width: `${spendPercent}%` }} />
+                      <span className="insight-progress-save" style={{ width: `${savePercent}%` }} />
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
             <div className="action-grid">
-              <div ref={formRef} className="glass-card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                  <h3 style={{ margin: 0, fontSize: "18px" }}>{editingId ? "✏️ Edit Entry" : "➕ Add Money / ఖర్చు నమోదు"}</h3>
-                  <button onClick={() => setShowTxInfo(!showTxInfo)} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "50%", width: "30px", height: "30px", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Info size={16} /></button>
+              <div ref={formRef} className="glass-card desktop-quick-add">
+                <div className="entry-card-header">
+                  <h3 style={{ margin: 0, fontSize: "18px" }}>{editingId ? `✏️ ${language === "te" ? "నమోదు సవరించండి" : "Edit Entry"}` : `➕ ${t("addEntry")}`}</h3>
                 </div>
-
-                {showTxInfo && (
-                  <div style={{ background: "#eff6ff", border: "1px dashed #3b82f6", padding: "12px", borderRadius: "11px", fontSize: "12.5px", color: "#1e40af", marginBottom: "14px", lineHeight: "1.6" }}>
-                    1. Type Title (e.g., Tea, Rent, Salary).<br />
-                    2. Enter Amount (or tap quick chips) &amp; optional short Note.<br />
-                    3. Tap <b>+ Income</b>, <b>- Expense</b>, or <b>⏳ Pending</b>.
-                  </div>
-                )}
-
-                {txErrorMsg && <div style={{ marginBottom: "12px", padding: "10px 12px", background: "#fef2f2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: "10px", fontSize: "13px", fontWeight: "700" }}>⚠️ {txErrorMsg}</div>}
-
-                <div style={{ display: "flex", flexDirection: "column", gap: "11px" }}>
-                  <input className="input-field" placeholder="Title (e.g., Grocery, Salary, Rent)" value={title} onChange={(e) => { setTitle(e.target.value); setTxErrorMsg(""); }} />
-                  <input className="input-field" type="number" inputMode="decimal" placeholder="Amount (₹)" value={amount} onChange={(e) => { setAmount(e.target.value); setTxErrorMsg(""); }} />
-
-                  {/* QUICK AMOUNT CHIPS */}
-                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                    {[50, 100, 500, 1000].map((v) => (
-                      <button key={v} type="button" onClick={() => addQuickAmount(v)} style={{ flex: 1, minWidth: "60px", padding: "7px 6px", borderRadius: "10px", border: "1px solid rgba(59,130,246,0.3)", background: "rgba(239,246,255,0.8)", color: "#1d4ed8", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}>
-                        +₹{v}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* OPTIONAL REMARK / NOTE FIELD (MAX 80 CHARS) */}
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                      <label style={{ fontSize: "11.5px", fontWeight: "700", color: "#64748b", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                        <MessageSquare size={12} /> Remark / Note (Optional)
-                      </label>
-                      <span style={{ fontSize: "11px", fontWeight: "700", color: remark.length >= 70 ? "#d97706" : "#94a3b8" }}>
-                        {remark.length}/80
-                      </span>
-                    </div>
-                    <input
-                      className="input-field"
-                      maxLength={80}
-                      placeholder="Short note (e.g., Paid via UPI for bike oil)"
-                      value={remark}
-                      onChange={(e) => setRemark(e.target.value.slice(0, 80))}
-                    />
-                  </div>
-
-                  <select className="input-field" value={category} onChange={(e) => setCategory(e.target.value)}>
-                    <optgroup label="Income Sources"><option value="Salary">💰 Salary</option><option value="Investment">📈 Investment</option><option value="Business">💼 Business</option></optgroup>
-                    <optgroup label="Expense / Pending Needs"><option value="Food">🍔 Food</option><option value="Travel">✈️ Travel</option><option value="Shopping">🛍️ Shopping</option><option value="Recharge">📱 Recharge</option><option value="Bills">🧾 Bills</option><option value="Tax">🏛️ Tax</option><option value="Health">🏥 Health</option><option value="Education">🎓 Education</option><option value="Other">📌 Other</option></optgroup>
-                  </select>
-                  <div>
-                    <label style={{ fontSize: "11.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "4px" }}>Date / తేదీ</label>
-                    <input className="input-field" type="date" value={date || ""} onChange={(e) => setDate(e.target.value)} />
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginTop: "16px" }}>
-                  <button disabled={isSavingTx} onClick={() => handleSubmit("income")} style={{ padding: "13px 6px", minHeight: "48px", background: "linear-gradient(135deg, #10b981, #059669)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}>+ Income</button>
-                  <button disabled={isSavingTx} onClick={() => handleSubmit("expense")} style={{ padding: "13px 6px", minHeight: "48px", background: "linear-gradient(135deg, #ef4444, #dc2626)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}>- Expense</button>
-                  <button disabled={isSavingTx} onClick={() => handleSubmit("pending")} style={{ padding: "13px 6px", minHeight: "48px", background: "linear-gradient(135deg, #f59e0b, #d97706)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}>⏳ Pending</button>
-                </div>
-
-                {txSuccessMsg && <div style={{ marginTop: "14px", padding: "11px", background: "#f0fdf4", color: "#065f46", border: "1px dashed #10b981", borderRadius: "11px", fontSize: "13px", fontWeight: "700", textAlign: "center" }}>{txSuccessMsg}</div>}
-                {editingId && <button onClick={cancelEdit} style={{ width: "100%", padding: "12px", background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "700", cursor: "pointer", marginTop: "10px" }}>Cancel Editing</button>}
+                <QuickAddForm
+                  language={language}
+                  recentEntries={recentQuickEntries}
+                  onSelectRepeat={selectQuickRepeat}
+                  title={title}
+                  setTitle={setTitle}
+                  amount={amount}
+                  setAmount={(value) => { setAmount(value); setTxErrorMsg(""); }}
+                  remark={remark}
+                  setRemark={setRemark}
+                  category={category}
+                  setCategory={setCategory}
+                  date={date}
+                  setDate={setDate}
+                  type={entryType}
+                  setType={handleEntryTypeChange}
+                  editing={!!editingId}
+                  busy={isSavingTx}
+                  error={txErrorMsg}
+                  success={txSuccessMsg}
+                  onSubmit={handleSubmit}
+                  onCancel={cancelEdit}
+                />
               </div>
 
               <div className="glass-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
-                  <h3 style={{ margin: 0, fontSize: "18px" }}>🕒 Recent Activity</h3>
+                  <h3 style={{ margin: 0, fontSize: "18px" }}>🕒 {t("recentActivity")}</h3>
                   <button onClick={() => setActiveTab("history")} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "7px 14px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                    View All ({allTransactions.length}) <ArrowRight size={14} />
+                    {t("viewAll")} ({allTransactions.length}) <ArrowRight size={14} />
                   </button>
                 </div>
                 {allTransactions.length === 0 ? (
-                  <p style={{ textAlign: "center", padding: "32px 12px", color: "#64748b", fontWeight: "600" }}>No transactions recorded yet.</p>
+                  <p style={{ textAlign: "center", padding: "32px 12px", color: "#64748b", fontWeight: "600" }}>{t("emptyHistory")}</p>
                 ) : (
                   <div>{allTransactions.slice(0, 5).map(renderTransactionRow)}</div>
                 )}
@@ -3661,117 +4346,81 @@ function App() {
         {activeTab === "history" && (
           <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📜 Transaction History</h2>
+              <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📜 {t("transactionHistory")}</h2>
               <p style={{ margin: "3px 0 0 0", fontSize: "13px", color: "#475569", fontWeight: "600" }}>
-                Showing {transactions.length} filtered of {allTransactions.length} total records
+                {t("recordsShowing").replace("{filtered}", transactions.length).replace("{total}", allTransactions.length)}
               </p>
             </div>
 
             {allTransactions.length > 0 && (
-              <div className="glass-card" style={{ padding: "16px 18px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "12px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Download size={18} color="#2563eb" />
-                    <span style={{ fontWeight: "900", fontSize: "15px" }}>Download Statement (PDF / JPG)</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowExportInfo(!showExportInfo)}
-                      title="Export Info"
-                      style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "50%", width: "26px", height: "26px", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
-                    >
-                      <Info size={14} />
-                    </button>
+              <div className="glass-card statement-export-panel">
+                <div className="statement-export-heading">
+                  <div>
+                    <div className="statement-export-title"><ImageIcon size={18} /> {t("statementScope")}</div>
                   </div>
-
-                  <div style={{ display: "flex", gap: "6px", background: "rgba(241,245,249,0.85)", padding: "3px", borderRadius: "11px", border: "1px solid #e2e8f0" }}>
-                    <button
-                      type="button"
-                      onClick={() => setExportScope("filtered")}
-                      style={{ padding: "6px 11px", borderRadius: "8px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", background: exportScope === "filtered" ? "#2563eb" : "transparent", color: exportScope === "filtered" ? "#fff" : "#475569" }}
-                    >
-                      Specific Filter ({transactions.length})
+                  <div className="statement-scope-toggle" role="group" aria-label={t("statementScope")}>
+                    <button type="button" aria-pressed={exportScope === "filtered"} onClick={() => setExportScope("filtered")}>
+                      {t("filteredRecords")}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setExportScope("all")}
-                      style={{ padding: "6px 11px", borderRadius: "8px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", background: exportScope === "all" ? "#0f172a" : "transparent", color: exportScope === "all" ? "#fff" : "#475569" }}
-                    >
-                      Bulk All ({allTransactions.length})
+                    <button type="button" aria-pressed={exportScope === "all"} onClick={() => setExportScope("all")}>
+                      {t("allRecords")}
                     </button>
                   </div>
                 </div>
-
-                {showExportInfo && (
-                  <div style={{ background: "rgba(239,246,255,0.92)", border: "1px dashed #3b82f6", padding: "12px", borderRadius: "12px", fontSize: "12.5px", color: "#1e40af", marginBottom: "12px", lineHeight: "1.6" }}>
-                    <b>3 Easy Ways to Download / డౌన్‌లోడ్ వివరాలు:</b><br />
-                    • <b>Bulk All:</b> Downloads your complete transaction history (with notes) at once.<br />
-                    • <b>Specific Filter:</b> Use Search, Type, Category, or Dates below first, then download only those matched items.<br />
-                    • <b>Single 1-History Receipt:</b> Tap the green <b>🖼️</b> icon on any card below to download a verified JPG receipt (includes your Note automatically for WhatsApp!).<br />
-                    <span style={{ opacity: 0.9 }}>తెలుగు: PDF (ప్రింట్ కోసం) లేదా JPG (వాట్సాప్ షేర్ కోసం) ఏదైనా ఒక క్లిక్‌తో డౌన్‌లోడ్ చేసుకోవచ్చు.</span>
-                  </div>
-                )}
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                  <button
-                    disabled={exportingFormat !== "" || exportCount === 0}
-                    onClick={() => exportStatement("pdf")}
-                    style={{ padding: "12px 10px", minHeight: "46px", background: exportingFormat === "pdf" ? "#94a3b8" : "linear-gradient(135deg, #0f172a, #1e293b)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", fontSize: "13px", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px" }}
-                  >
-                    <FileText size={16} /> {exportingFormat === "pdf" ? "Building PDF..." : `Download PDF (${exportCount})`}
-                  </button>
-                  <button
-                    disabled={exportingFormat !== "" || exportCount === 0}
-                    onClick={() => exportStatement("jpg")}
-                    style={{ padding: "12px 10px", minHeight: "46px", background: exportingFormat === "jpg" ? "#94a3b8" : "linear-gradient(135deg, #059669, #10b981)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", fontSize: "13px", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px" }}
-                  >
-                    <ImageIcon size={16} /> {exportingFormat === "jpg" ? "Building JPG..." : `Download JPG (${exportCount})`}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="statement-save-button"
+                  disabled={exportingFormat !== "" || exportCount === 0}
+                  onClick={exportStatement}
+                >
+                  <ImageIcon size={17} />
+                  {exportingFormat === "jpg" ? t("savingStatementJpg") : t("downloadStatement")}
+                </button>
               </div>
             )}
 
             <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
               <div style={{ position: "relative" }}>
                 <Search size={18} color="#94a3b8" style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)" }} />
-                <input className="input-field" style={{ paddingLeft: "42px" }} placeholder="Search by title, note, or amount..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && applyFilters()} />
+                <input className="input-field" style={{ paddingLeft: "42px" }} placeholder={t("searchTransactions")} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && applyFilters()} />
               </div>
 
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                {[{ id: "All", label: "All" }, { id: "income", label: "💰 Income" }, { id: "expense", label: "💸 Expense" }, { id: "pending", label: "⏳ Pending" }].map((p) => (
+                {[{ id: "All", label: t("all") }, { id: "income", label: `💰 ${t("income")}` }, { id: "expense", label: `💸 ${t("expense")}` }, { id: "pending", label: `⏳ ${t("pending")}` }].map((p) => (
                   <button key={p.id} className={`pill-btn ${filterType === p.id ? "active" : ""}`} onClick={() => { setFilterType(p.id); applyFilters({ type: p.id }); }}>{p.label}</button>
                 ))}
                 <button onClick={() => setShowDateFilter(!showDateFilter)} style={{ marginLeft: "auto", background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "8px 14px", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                  Date &amp; Category {showDateFilter ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  {t("dateCategory")} {showDateFilter ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
               </div>
 
               {showDateFilter && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px", paddingTop: "8px", borderTop: "1px solid rgba(148,163,184,0.25)" }}>
                   <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>Category</label>
+                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>{t("category")}</label>
                     <select className="input-field" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)}>
-                      <option value="All">All Categories</option><option value="Salary">Salary</option><option value="Investment">Investment</option><option value="Business">Business</option><option value="Food">Food</option><option value="Travel">Travel</option><option value="Shopping">Shopping</option><option value="Recharge">Recharge</option><option value="Bills">Bills</option><option value="Tax">Tax</option><option value="Health">Health</option><option value="Education">Education</option><option value="Other">Other</option>
+                      <option value="All">{t("allCategories")}</option><option value="Salary">{t("salary")}</option><option value="Investment">Investment</option><option value="Business">Business</option><option value="Food">{t("food")}</option><option value="Travel">Travel</option><option value="Shopping">Shopping</option><option value="Recharge">{t("recharge")}</option><option value="Bills">{t("bills")}</option><option value="Tax">Tax</option><option value="Health">{t("health")}</option><option value="Education">Education</option><option value="Other">{t("other")}</option>
                     </select>
                   </div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>From Date</label><input className="input-field" type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>To Date</label><input className="input-field" type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} /></div>
+                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>{t("fromDate")}</label><input className="input-field" type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} /></div>
+                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>{t("toDate")}</label><input className="input-field" type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} /></div>
                 </div>
               )}
 
               <div style={{ display: "flex", gap: "10px" }}>
-                <button onClick={() => applyFilters()} style={{ flex: 1, padding: "12px", minHeight: "46px", background: "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "800", cursor: "pointer" }}>Apply Filter</button>
-                <button onClick={clearFilters} style={{ padding: "12px 18px", minHeight: "46px", background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "700", cursor: "pointer" }}>Reset</button>
+                <button onClick={() => applyFilters()} style={{ flex: 1, padding: "12px", minHeight: "46px", background: "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "800", cursor: "pointer" }}>{t("applyFilter")}</button>
+                <button onClick={clearFilters} style={{ padding: "12px 18px", minHeight: "46px", background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "700", cursor: "pointer" }}>{t("reset")}</button>
               </div>
             </div>
 
             <div className="glass-card">
               <div className="scrollable-history" style={{ maxHeight: showAllHistory ? "600px" : "auto", overflowY: "auto" }}>
-                {transactions.length === 0 ? <p style={{ color: "#64748b", textAlign: "center", padding: "30px 0" }}>No matching transactions found.</p> : (showAllHistory ? transactions : transactions.slice(0, 12)).map(renderTransactionRow)}
+                {transactions.length === 0 ? <p style={{ color: "#64748b", textAlign: "center", padding: "30px 0" }}>{t("noTransactions")}</p> : (showAllHistory ? transactions : transactions.slice(0, 12)).map(renderTransactionRow)}
               </div>
               {transactions.length > 12 && (
                 <div style={{ textAlign: "center", marginTop: "14px" }}>
                   <button onClick={() => setShowAllHistory(!showAllHistory)} style={{ background: "#fff", border: "1px solid #cbd5e1", padding: "10px 20px", borderRadius: "999px", color: "#2563eb", fontWeight: "800", cursor: "pointer", fontSize: "13px" }}>
-                    {showAllHistory ? "Show Less ↑" : `Show All ${transactions.length} Transactions ↓`}
+                    {showAllHistory ? `${t("showLess")} ↑` : `${t("showAll")} ${transactions.length} ${t("transactionHistory")} ↓`}
                   </button>
                 </div>
               )}
@@ -3782,21 +4431,34 @@ function App() {
         {/* TAB 3: ANALYTICS */}
         {activeTab === "analytics" && (
           <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-            <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📊 Financial Analytics</h2>
+            <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📊 {t("financialAnalytics")}</h2>
             {smartMsg && (
               <div className="glass-card" style={{ padding: "12px" }}>
-                <div className={insightClass}><h4 style={{ margin: "0 0 6px 0" }}>💡 Smart Summary</h4><div style={{ fontSize: "13.5px", fontWeight: "600" }}>{smartMsg}<div style={{ opacity: 0.88, fontSize: "12.5px", marginTop: "4px" }}>{smartMsgTe}</div></div></div>
+                <div className={insightClass}>
+                  <h4 style={{ margin: "0 0 6px 0" }}>💡 {t("smartSummary")}</h4>
+                  <div style={{ fontSize: "13.5px", fontWeight: "600" }}>{language === "te" ? smartMsgTe : smartMsg}</div>
+                  <div className="insight-progress">
+                    <div className="insight-progress-labels">
+                      <span>{t("spendVsSave")}</span>
+                      <span>{t("spent")} {spendPercent}% · {t("saved")} {savePercent}%</span>
+                    </div>
+                    <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spendPercent}%, ${t("saved")} ${savePercent}%`}>
+                      <span className="insight-progress-spend" style={{ width: `${spendPercent}%` }} />
+                      <span className="insight-progress-save" style={{ width: `${savePercent}%` }} />
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
             <div className="charts-grid">
               <div className="glass-card">
-                <h3 style={{ textAlign: "center", marginTop: 0 }}>Distribution Overview</h3>
+                <h3 style={{ textAlign: "center", marginTop: 0 }}>{t("distributionOverview")}</h3>
                 <ResponsiveContainer width="100%" height={260}>
                   <PieChart><Pie data={pieData} innerRadius={56} outerRadius={84} paddingAngle={3} dataKey="value"><Cell fill="#10b981" /><Cell fill="#ef4444" /><Cell fill="#f59e0b" /></Pie><Tooltip formatter={(v) => `₹${v}`} /><Legend /></PieChart>
                 </ResponsiveContainer>
               </div>
               <div className="glass-card">
-                <h3 style={{ textAlign: "center", marginTop: 0 }}>Monthly Income vs Expense</h3>
+                <h3 style={{ textAlign: "center", marginTop: 0 }}>{t("monthlyIncomeExpense")}</h3>
                 <ResponsiveContainer width="100%" height={260}>
                   <BarChart data={monthlyChartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#cbd5e1" /><XAxis dataKey="name" tick={{ fontSize: 12 }} /><YAxis tick={{ fontSize: 12 }} /><Tooltip formatter={(v) => `₹${v}`} /><Legend /><Bar dataKey="income" name="Income" fill="#10b981" radius={[6, 6, 0, 0]} /><Bar dataKey="expense" name="Expense" fill="#ef4444" radius={[6, 6, 0, 0]} /></BarChart>
                 </ResponsiveContainer>
@@ -3810,37 +4472,37 @@ function App() {
           <div className="fade-up" style={{ maxWidth: "760px", margin: "0 auto" }}>
             <div className="glass-card">
               <div style={{ textAlign: "center", marginBottom: "20px" }}>
-                <h2 style={{ margin: "0 0 6px 0", display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "21px" }}><Calculator size={23} color="#2563eb" /> Date &amp; Interest Calculator</h2>
+                <h2 style={{ margin: "0 0 6px 0", display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "21px" }}><Calculator size={23} color="#2563eb" /> {t("dateInterestCalculator")}</h2>
                 <p style={{ margin: 0, fontSize: "13px", color: "#475569" }}>Calculate Local or Bank interest and share to WhatsApp in English or Telugu.</p>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "14px", marginBottom: "18px" }}>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Principal (₹)</label><input className="input-field" type="number" inputMode="decimal" placeholder="e.g., 10000" value={interestData.principal} onChange={(e) => setInterestData({ ...interestData, principal: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Method</label><select className="input-field" value={interestData.interestType} onChange={(e) => setInterestData({ ...interestData, interestType: e.target.value })}><option value="Local">Local Style (₹ per 100 / month)</option><option value="Percentage">Bank Style (Annual %)</option></select></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Rate</label><input className="input-field" type="number" inputMode="decimal" placeholder={interestData.interestType === "Local" ? "e.g., 2" : "e.g., 12"} value={interestData.rate} onChange={(e) => setInterestData({ ...interestData, rate: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Start Date</label><input className="input-field" type="date" value={interestData.startDate} onChange={(e) => setInterestData({ ...interestData, startDate: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>End Date</label><input className="input-field" type="date" value={interestData.endDate} onChange={(e) => setInterestData({ ...interestData, endDate: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", display: "block", marginBottom: "5px" }}>Share Language / భాష</label><select className="input-field" value={interestData.shareLang} onChange={(e) => setInterestData({ ...interestData, shareLang: e.target.value })}><option value="en">English (WhatsApp)</option><option value="te">తెలుగు (WhatsApp)</option></select></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("principal")}</label><input className="input-field" type="number" inputMode="decimal" placeholder="e.g., 10000" value={interestData.principal} onChange={(e) => setInterestData({ ...interestData, principal: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("method")}</label><select className="input-field" value={interestData.interestType} onChange={(e) => setInterestData({ ...interestData, interestType: e.target.value })}><option value="Local">{language === "te" ? "స్థానిక పద్ధతి (₹100కు / నెలకు)" : "Local Style (₹ per 100 / month)"}</option><option value="Percentage">{language === "te" ? "బ్యాంక్ పద్ధతి (వార్షిక %)" : "Bank Style (Annual %)"}</option></select></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("rate")}</label><input className="input-field" type="number" inputMode="decimal" placeholder={interestData.interestType === "Local" ? "e.g., 2" : "e.g., 12"} value={interestData.rate} onChange={(e) => setInterestData({ ...interestData, rate: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("startDate")}</label><input className="input-field" type="date" value={interestData.startDate} onChange={(e) => setInterestData({ ...interestData, startDate: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("endDate")}</label><input className="input-field" type="date" value={interestData.endDate} onChange={(e) => setInterestData({ ...interestData, endDate: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", display: "block", marginBottom: "5px" }}>{t("shareLanguage")} / భాష</label><select className="input-field" value={interestData.shareLang} onChange={(e) => setInterestData({ ...interestData, shareLang: e.target.value })}><option value="en">English (WhatsApp)</option><option value="te">తెలుగు (WhatsApp)</option></select></div>
               </div>
 
               <div style={{ display: "flex", gap: "10px" }}>
-                <button onClick={calculateInterest} style={{ flex: 1, padding: "14px", minHeight: "48px", background: "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "13px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>Calculate Interest</button>
-                <button onClick={() => { setInterestData({ principal: "", startDate: "", endDate: "", interestType: "Local", rate: "", shareLang: "en" }); setInterestResult(null); }} style={{ padding: "14px 18px", minHeight: "48px", background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "13px", fontSize: "15px", fontWeight: "700", cursor: "pointer" }}>Clear</button>
+                <button onClick={calculateInterest} style={{ flex: 1, padding: "14px", minHeight: "48px", background: "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "13px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{t("calculateInterest")}</button>
+                <button onClick={() => { setInterestData({ principal: "", startDate: "", endDate: "", interestType: "Local", rate: "", shareLang: "en" }); setInterestResult(null); }} style={{ padding: "14px 18px", minHeight: "48px", background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "13px", fontSize: "15px", fontWeight: "700", cursor: "pointer" }}>{t("clear")}</button>
               </div>
 
               {interestResult && (
                 <div className="insight-green fade-up" style={{ marginTop: "20px", padding: "18px", borderRadius: "15px", textAlign: "center" }}>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))", gap: "12px", marginBottom: "16px", borderBottom: "1px solid #bbf7d0", paddingBottom: "15px" }}>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>Duration</p><h4 style={{ margin: "5px 0 0 0", fontSize: "17px" }}>{interestResult.totalDays} Days <div style={{ fontSize: "12px", color: "#64748b" }}>({interestResult.totalMonths.toFixed(1)} Mo)</div></h4></div>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>Interest</p><h4 style={{ margin: "5px 0 0 0", color: "#065f46", fontSize: "20px", fontWeight: "900" }}>₹{Math.round(interestResult.calculatedInterest).toLocaleString("en-IN")}</h4></div>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>Total Payable</p><h4 style={{ margin: "5px 0 0 0", color: "#047857", fontSize: "23px", fontWeight: "900" }}>₹{Math.round(interestResult.finalAmount).toLocaleString("en-IN")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{t("duration")}</p><h4 style={{ margin: "5px 0 0 0", fontSize: "17px" }}>{interestResult.totalDays} {t("days")} <div style={{ fontSize: "12px", color: "#64748b" }}>({interestResult.totalMonths.toFixed(1)} {t("months")})</div></h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{t("interestResult")}</p><h4 style={{ margin: "5px 0 0 0", color: "#065f46", fontSize: "20px", fontWeight: "900" }}>₹{Math.round(interestResult.calculatedInterest).toLocaleString("en-IN")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{t("totalPayable")}</p><h4 style={{ margin: "5px 0 0 0", color: "#047857", fontSize: "23px", fontWeight: "900" }}>₹{Math.round(interestResult.finalAmount).toLocaleString("en-IN")}</h4></div>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-around", marginBottom: "16px", background: "rgba(255,255,255,0.92)", padding: "11px", borderRadius: "11px", border: "1px dashed #10b981" }}>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>Daily</p><h4 style={{ margin: 0, color: "#2563eb" }}>+₹{interestResult.dailyInterest.toFixed(2)}/day</h4></div>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>Weekly</p><h4 style={{ margin: 0, color: "#2563eb" }}>+₹{Math.round(interestResult.weeklyInterest)}/week</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>{t("daily")}</p><h4 style={{ margin: 0, color: "#2563eb" }}>+₹{interestResult.dailyInterest.toFixed(2)}/{t("perDay")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>{t("weekly")}</p><h4 style={{ margin: 0, color: "#2563eb" }}>+₹{Math.round(interestResult.weeklyInterest)}/{t("perWeek")}</h4></div>
                   </div>
                   <button onClick={handleShare} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", width: "100%", padding: "14px", background: "linear-gradient(135deg, #10b981, #059669)", color: "white", border: "none", borderRadius: "12px", fontSize: "15.5px", fontWeight: "800", cursor: "pointer" }}>
-                    <Share2 size={19} /> Share Statement ({interestData.shareLang === "te" ? "తెలుగు" : "English"})
+                    <Share2 size={19} /> {t("shareStatement")} ({interestData.shareLang === "te" ? "తెలుగు" : "English"})
                   </button>
                 </div>
               )}
@@ -3852,10 +4514,10 @@ function App() {
       {/* LIQUID GLASS FOOTER */}
       <footer style={{ position: "relative", zIndex: 2, padding: "36px 20px 28px", marginTop: "36px", background: "rgba(255,255,255,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderTop: "1.5px solid rgba(255,255,255,0.88)", display: "flex", flexDirection: "column", alignItems: "center", gap: "13px" }}>
         <div style={{ background: "rgba(37,99,235,0.1)", padding: "6px 14px", borderRadius: "999px", color: "#2563eb", fontWeight: "800", fontSize: "11.5px", display: "inline-flex", alignItems: "center", gap: "6px", textTransform: "uppercase" }}>
-          <Code size={15} /> Personal Money Management System
+          <Code size={15} /> {t("personalMoneyManagementSystem")}
         </div>
         <div style={{ textAlign: "center" }}>
-          <p style={{ margin: 0, fontSize: "12.5px", color: "#64748b", fontWeight: "600" }}>Designed &amp; Engineered by</p>
+          <p style={{ margin: 0, fontSize: "12.5px", color: "#64748b", fontWeight: "600" }}>{t("designedAndEngineeredBy")}</p>
           <h3 style={{ margin: "5px 0 0 0", fontSize: "20px", fontWeight: "900" }}>Venkata Pavan Kumar Amarthaluri</h3>
         </div>
         <div style={{ display: "flex", gap: "9px", flexWrap: "wrap", justifyContent: "center" }}>
@@ -3864,11 +4526,11 @@ function App() {
           <a href="https://subhamsnetworks.in/" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 16px", background: "#0f172a", color: "white", borderRadius: "11px", textDecoration: "none", fontWeight: "700", fontSize: "12.5px" }}><ExternalLink size={14} /> Subhams Networks</a>
         </div>
         <button onClick={logout} style={{ background: "rgba(255,255,255,0.85)", color: "#dc2626", border: "1.5px solid #dc2626", padding: "8px 20px", borderRadius: "10px", fontSize: "13px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-          <Power size={14} /> Log Out
+          <Power size={14} /> {t("logout")}
         </button>
         <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#64748b" }}>
           © {new Date().getFullYear()} Subhams Networks.{" "}
-          <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ color: "#334155", textDecoration: "underline", marginLeft: "6px" }}>Legal &amp; Privacy</a>
+          <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ color: "#334155", textDecoration: "underline", marginLeft: "6px" }}>{t("legalPrivacy")}</a>
         </p>
         <div style={{ textAlign: "center", marginTop: "4px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
@@ -3880,12 +4542,49 @@ function App() {
         </div>
       </footer>
 
+      <VoiceAssistantModal
+        open={showVoiceAssistant}
+        onClose={closeVoiceAssistant}
+        language={language}
+        onSaveEntry={handleSubmit}
+        busy={isSavingTx}
+      />
+
+      <QuickAddSheet
+        open={showQuickAddSheet}
+        onClose={closeQuickAddSheet}
+        language={language}
+        recentEntries={recentQuickEntries}
+        onSelectRepeat={selectQuickRepeat}
+        title={title}
+        setTitle={setTitle}
+        amount={amount}
+        setAmount={(value) => { setAmount(value); setTxErrorMsg(""); }}
+        remark={remark}
+        setRemark={setRemark}
+        category={category}
+        setCategory={setCategory}
+        date={date}
+        setDate={setDate}
+        type={entryType}
+        setType={handleEntryTypeChange}
+        editing={!!editingId}
+        busy={isSavingTx}
+        error={txErrorMsg}
+        success={txSuccessMsg}
+        onSubmit={handleSubmit}
+        onCancel={cancelEdit}
+      />
+
       {/* FLOATING LIQUID GLASS MOBILE BOTTOM DOCK */}
       <nav className="mobile-bottom-nav">
-        <button className={`mobile-nav-btn ${activeTab === "home" ? "active" : ""}`} onClick={() => setActiveTab("home")}><Home size={20} /><span>Home</span></button>
-        <button className={`mobile-nav-btn ${activeTab === "history" ? "active" : ""}`} onClick={() => setActiveTab("history")}><List size={20} /><span>History</span></button>
-        <button className={`mobile-nav-btn ${activeTab === "analytics" ? "active" : ""}`} onClick={() => setActiveTab("analytics")}><BarChart2 size={20} /><span>Analytics</span></button>
-        <button className={`mobile-nav-btn ${activeTab === "calculator" ? "active" : ""}`} onClick={() => setActiveTab("calculator")}><Calculator size={20} /><span>Interest</span></button>
+        <button className={`mobile-nav-btn ${activeTab === "home" ? "active" : ""}`} onClick={() => setActiveTab("home")}><Home size={19} /><span>{t("home")}</span></button>
+        <button className={`mobile-nav-btn ${activeTab === "history" ? "active" : ""}`} onClick={() => setActiveTab("history")}><List size={19} /><span>{t("history")}</span></button>
+        <div className="mobile-nav-add">
+          <button type="button" aria-label={t("addEntry")} onClick={() => setShowQuickAddSheet(true)}><span style={{ fontSize: "30px", lineHeight: 1 }}>+</span></button>
+        </div>
+        <button className={`mobile-nav-btn ${activeTab === "analytics" ? "active" : ""}`} onClick={() => setActiveTab("analytics")}><BarChart2 size={19} /><span>{t("analytics")}</span></button>
+        <button className={`mobile-nav-btn ${activeTab === "calculator" ? "active" : ""}`} onClick={() => setActiveTab("calculator")}><Calculator size={19} /><span>{t("interest")}</span></button>
       </nav>
     </div>
   );
