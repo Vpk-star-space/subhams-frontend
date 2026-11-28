@@ -51,14 +51,30 @@ const VoiceAssistantModal = ({
   const [category, setCategory] = useState("Other");
   const [date, setDate] = useState(toISTDateKey());
   const [remark, setRemark] = useState("");
+
   const recognitionRef = useRef(null);
+  const voicesRef = useRef([]);
   const voiceLanguageRef = useRef(voiceLanguage);
   voiceLanguageRef.current = voiceLanguage;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+
   const t = (key) => translate(voiceLanguage, key);
   const content = getVoiceAssistantContent(voiceLanguage);
-  const Recognition = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+  const Recognition =
+    typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.speechSynthesis) return undefined;
+    const loadVoices = () => {
+      voicesRef.current = window.speechSynthesis.getVoices() || [];
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.("voiceschanged", loadVoices);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -74,12 +90,14 @@ const VoiceAssistantModal = ({
     setCategory("Other");
     setDate(toISTDateKey());
     setRemark("");
+
     const handleKeyDown = (event) => {
       if (event.key === "Escape" && !busyRef.current) onClose();
     };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     document.addEventListener("keydown", handleKeyDown);
+
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
@@ -99,16 +117,33 @@ const VoiceAssistantModal = ({
   }, [open, language, onClose]);
 
   const speak = (text) => {
-    if (isMuted || typeof window === "undefined" || !window.speechSynthesis ||
-        typeof window.SpeechSynthesisUtterance !== "function") return false;
+    if (
+      isMuted ||
+      typeof window === "undefined" ||
+      !window.speechSynthesis ||
+      typeof window.SpeechSynthesisUtterance !== "function"
+    ) {
+      return false;
+    }
+
     try {
       const activeLanguage = voiceLanguageRef.current;
       const locale = activeLanguage === "te" ? "te-IN" : "en-IN";
+      const voices = voicesRef.current.length
+        ? voicesRef.current
+        : window.speechSynthesis.getVoices() || [];
+
+      const matchingVoice =
+        voices.find((voice) => voice.lang.toLowerCase() === locale.toLowerCase()) ||
+        voices.find((voice) => voice.lang.toLowerCase().startsWith(activeLanguage));
+
+      if (activeLanguage === "te" && !matchingVoice) {
+        setError("ℹ️ ఈ పరికరంలో తెలుగు వాయిస్ (TTS) లేదు — సమాధానం కింద చదవవచ్చు.");
+        return false;
+      }
+
       const utterance = new window.SpeechSynthesisUtterance(text);
       utterance.lang = locale;
-      const voices = window.speechSynthesis.getVoices();
-      const matchingVoice = voices.find((voice) => voice.lang.toLowerCase() === locale.toLowerCase())
-        || voices.find((voice) => voice.lang.toLowerCase().startsWith(activeLanguage));
       if (matchingVoice) utterance.voice = matchingVoice;
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
@@ -138,6 +173,7 @@ const VoiceAssistantModal = ({
     setInputText(transcript);
     setError("");
     setWasEdited(false);
+
     if (!transcript) {
       clearEntryDraft();
       setIntent("unknown");
@@ -146,6 +182,7 @@ const VoiceAssistantModal = ({
 
     const nextIntent = routeVoiceAssistantIntent(transcript);
     setIntent(nextIntent);
+
     if (nextIntent === "greeting") {
       clearEntryDraft();
       speak(translate(activeLanguage, "voiceGreetingTitle"));
@@ -179,15 +216,21 @@ const VoiceAssistantModal = ({
     setCategory(parsed.category || "Other");
     setDate(parsed.date || toISTDateKey());
     setRemark(parsed.remark || "");
+
     if (!parsed.amount) {
       speak(translate(activeLanguage, "voiceMissingAmount"));
     } else if (!parsed.type) {
       speak(translate(activeLanguage, "voiceMissingType"));
     } else {
-      speak(getVoiceEntrySpeech({
-        ...parsed,
-        date: parsed.date || toISTDateKey(),
-      }, activeLanguage));
+      speak(
+        getVoiceEntrySpeech(
+          {
+            ...parsed,
+            date: parsed.date || toISTDateKey(),
+          },
+          activeLanguage
+        )
+      );
     }
   };
 
@@ -218,6 +261,7 @@ const VoiceAssistantModal = ({
         console.error("Could not restart voice recognition.", stopError);
       }
     }
+
     setError("");
     const recognition = new Recognition();
     recognitionRef.current = recognition;
@@ -225,6 +269,7 @@ const VoiceAssistantModal = ({
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
+
     recognition.onresult = (event) => {
       let finalTranscript = "";
       let interimTranscript = "";
@@ -239,14 +284,17 @@ const VoiceAssistantModal = ({
       setInputText(liveTranscript);
       if (finalTranscript.trim()) processTranscript(finalTranscript.trim());
     };
+
     recognition.onerror = (event) => {
       console.error("Voice assistant recognition failed.", event.error);
       setError(t("voiceMicError"));
     };
+
     recognition.onend = () => {
       setIsListening(false);
       if (recognitionRef.current === recognition) recognitionRef.current = null;
     };
+
     try {
       recognition.start();
       setIsListening(true);
@@ -284,22 +332,29 @@ const VoiceAssistantModal = ({
   };
 
   const showStarter = (starter) => {
-    const transcript = starter === "features"
-      ? "Explain features"
-      : starter === "privacy"
-        ? "Is my data private and secure?"
-        : voiceLanguage === "te"
-          ? "200 రూపాయలు పెట్రోల్ ఖర్చు"
-          : "200 petrol expense";
+    const isTe = voiceLanguageRef.current === "te";
+    const transcript =
+      starter === "features"
+        ? isTe
+          ? "ఫీచర్లు వివరించు"
+          : "Explain features"
+        : starter === "privacy"
+          ? isTe
+            ? "నా డేటా సురక్షితంగా ఉందా?"
+            : "Is my data private and secure?"
+          : isTe
+            ? "200 రూపాయలు పెట్రోల్ ఖర్చు"
+            : "200 petrol expense";
     processTranscript(transcript);
   };
 
   const confirmEntry = async () => {
     if (!entryType || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return;
     const normalizedCategory = category || "Other";
-    const title = remark && (normalizedCategory === "Other" || entryType === "pending")
-      ? remark
-      : translateCategory(voiceLanguage, normalizedCategory);
+    const title =
+      remark && (normalizedCategory === "Other" || entryType === "pending")
+        ? remark
+        : translateCategory(voiceLanguage, normalizedCategory);
     const langCode = voiceLanguage === "te" ? "te" : "en";
     const entrySource = `add_tx_voice_${langCode}_${wasEdited ? "edited" : "perfect"}`;
 
@@ -320,6 +375,7 @@ const VoiceAssistantModal = ({
       speak(t("voiceSaveFailed"));
       return;
     }
+
     if (saved === true || saved?.ok) {
       clearEntryDraft();
       setInputText("");
@@ -345,34 +401,86 @@ const VoiceAssistantModal = ({
   if (!open) return null;
 
   return (
-    <div className="voice-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
-      <section className="voice-modal" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title">
+    <div
+      className="voice-modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}
+    >
+      <section
+        className="voice-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voice-modal-title"
+      >
         <header className="voice-modal-header">
           <div>
             <h2 id="voice-modal-title">{t("voiceButton")}</h2>
             <p>{t("voiceIntro")}</p>
           </div>
-          <button type="button" className="voice-modal-close" onClick={onClose} disabled={busy} aria-label={t("close")}><X size={19} /></button>
+          <button
+            type="button"
+            className="voice-modal-close"
+            onClick={onClose}
+            disabled={busy}
+            aria-label={t("close")}
+          >
+            <X size={19} />
+          </button>
         </header>
 
         <div className="voice-modal-language" role="group" aria-label={t("language")}>
-          <button type="button" className={voiceLanguage === "en" ? "active" : ""} aria-pressed={voiceLanguage === "en"} onClick={() => selectVoiceLanguage("en")}>{translate(voiceLanguage, "voiceEnglish")}</button>
-          <button type="button" className={voiceLanguage === "te" ? "active" : ""} aria-pressed={voiceLanguage === "te"} onClick={() => selectVoiceLanguage("te")}>{translate(voiceLanguage, "voiceTelugu")}</button>
+          <button
+            type="button"
+            className={voiceLanguage === "en" ? "active" : ""}
+            aria-pressed={voiceLanguage === "en"}
+            onClick={() => selectVoiceLanguage("en")}
+          >
+            {translate(voiceLanguage, "voiceEnglish")}
+          </button>
+          <button
+            type="button"
+            className={voiceLanguage === "te" ? "active" : ""}
+            aria-pressed={voiceLanguage === "te"}
+            onClick={() => selectVoiceLanguage("te")}
+          >
+            {translate(voiceLanguage, "voiceTelugu")}
+          </button>
         </div>
 
         <div className="voice-modal-scroll">
           {Recognition ? (
-            <button type="button" className="voice-modal-speak" onClick={isListening ? stopListening : startListening} disabled={busy}>
-              {isListening ? t("voiceStop") : <><Mic size={17} /> {t("voiceTapToSpeak")}</>}
+            <button
+              type="button"
+              className="voice-modal-speak"
+              onClick={isListening ? stopListening : startListening}
+              disabled={busy}
+            >
+              {isListening ? (
+                t("voiceStop")
+              ) : (
+                <>
+                  <Mic size={17} /> {t("voiceTapToSpeak")}
+                </>
+              )}
             </button>
           ) : (
             <p className="voice-modal-unsupported">{t("voiceRecognitionUnsupported")}</p>
           )}
-          {isListening && <p className="voice-modal-listening" role="status">{t("voiceListening")}</p>}
+          {isListening && (
+            <p className="voice-modal-listening" role="status">
+              {t("voiceListening")}
+            </p>
+          )}
 
           <form className="voice-modal-input-row" onSubmit={handleSubmitText}>
-            <input value={inputText} onChange={(event) => setInputText(event.target.value)} placeholder={t("voiceOrType")} aria-label={t("voiceOrType")} />
-            <button type="submit" disabled={!inputText.trim() || busy}>{t("voiceProcess")}</button>
+            <input
+              value={inputText}
+              onChange={(event) => setInputText(event.target.value)}
+              placeholder={t("voiceOrType")}
+              aria-label={t("voiceOrType")}
+            />
+            <button type="submit" disabled={!inputText.trim() || busy}>
+              {t("voiceProcess")}
+            </button>
           </form>
 
           <div className="voice-modal-said">
@@ -385,25 +493,40 @@ const VoiceAssistantModal = ({
             <section className="voice-modal-info-card">
               <h3>{t("voiceGreetingTitle")}</h3>
               <strong>{t("voiceExamplesTitle")}</strong>
-              <ul>{content.greetingExamples.map((example) => <li key={example}>{example}</li>)}</ul>
+              <ul>
+                {content.greetingExamples.map((example) => (
+                  <li key={example}>{example}</li>
+                ))}
+              </ul>
             </section>
           )}
           {intent === "features" && (
             <section className="voice-modal-info-card">
               <h3>{t("voiceFeatureTitle")}</h3>
-              <ul>{content.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+              <ul>
+                {content.features.map((feature) => (
+                  <li key={feature}>{feature}</li>
+                ))}
+              </ul>
             </section>
           )}
           {intent === "privacy" && (
             <section className="voice-modal-info-card voice-modal-privacy">
               <h3>{t("voicePrivacyTitle")}</h3>
-              <ul>{content.privacy.map((promise) => <li key={promise}>{promise}</li>)}</ul>
+              <ul>
+                {content.privacy.map((promise) => (
+                  <li key={promise}>{promise}</li>
+                ))}
+              </ul>
             </section>
           )}
           {intent === "about" && (
             <section className="voice-modal-info-card">
               <h3>{t("voiceAboutTitle")}</h3>
-              <p>{content.aboutBefore} <strong>{content.founderName}</strong>{content.aboutAfter}</p>
+              <p>
+                {content.aboutBefore} <strong>{content.founderName}</strong>
+                {content.aboutAfter}
+              </p>
             </section>
           )}
           {intent === "saved" && (
@@ -415,15 +538,19 @@ const VoiceAssistantModal = ({
             <section className="voice-modal-entry">
               <h3>
                 {t("voicePreviewTitle")}
-                {typeInferred && <span className="voice-type-inferred">{t("voiceTypeInferred")}</span>}
+                {typeInferred && (
+                  <span className="voice-type-inferred">{t("voiceTypeInferred")}</span>
+                )}
               </h3>
               {(!Number(amount) || !entryType) && (
                 <div className="voice-modal-fault" role="status">
                   {!Number(amount) && <p>{t("voiceMissingAmount")}</p>}
                   {!entryType && Number(amount) > 0 && (
-                    <p>{content.entryPrompt
-                      .replace("{amount}", Number(amount).toLocaleString("en-IN"))
-                      .replace("{category}", translateCategory(voiceLanguage, category))}</p>
+                    <p>
+                      {content.entryPrompt
+                        .replace("{amount}", Number(amount).toLocaleString("en-IN"))
+                        .replace("{category}", translateCategory(voiceLanguage, category))}
+                    </p>
                   )}
                   {!entryType && <p>{t("voiceMissingType")}</p>}
                 </div>
@@ -463,7 +590,9 @@ const VoiceAssistantModal = ({
                       }}
                     />
                   </span>
-                  {Number(amount) > 0 && <small>{amountInWords(amount, voiceLanguage)}</small>}
+                  {Number(amount) > 0 && (
+                    <small>{amountInWords(amount, voiceLanguage)}</small>
+                  )}
                 </label>
                 <label>
                   <span>{t("voiceCategory")}</span>
@@ -475,7 +604,9 @@ const VoiceAssistantModal = ({
                     }}
                   >
                     {ENTRY_CATEGORIES.map((option) => (
-                      <option key={option.value} value={option.value}>{translateCategory(voiceLanguage, option.value)}</option>
+                      <option key={option.value} value={option.value}>
+                        {translateCategory(voiceLanguage, option.value)}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -504,27 +635,53 @@ const VoiceAssistantModal = ({
                 </label>
               </div>
               <div className="voice-modal-entry-actions">
-                <button type="button" className="voice-modal-confirm" onClick={confirmEntry} disabled={busy || !entryType || !Number(amount) || Number(amount) <= 0}>
+                <button
+                  type="button"
+                  className="voice-modal-confirm"
+                  onClick={confirmEntry}
+                  disabled={busy || !entryType || !Number(amount) || Number(amount) <= 0}
+                >
                   {busy ? t("voiceSaving") : `✓ ${t("voiceOkAdd")}`}
                 </button>
-                <button type="button" className="voice-modal-retry" onClick={speakAgain} disabled={busy || isListening}>🔄 {t("voiceSpeakAgain")}</button>
+                <button
+                  type="button"
+                  className="voice-modal-retry"
+                  onClick={speakAgain}
+                  disabled={busy || isListening}
+                >
+                  🔄 {t("voiceSpeakAgain")}
+                </button>
               </div>
             </section>
           )}
-          {error && <p className="voice-modal-error" role="alert">{error}</p>}
+          {error && (
+            <p className="voice-modal-error" role="alert">
+              {error}
+            </p>
+          )}
         </div>
 
         <footer className="voice-modal-footer">
-          <button type="button" onClick={() => showStarter("features")}>{t("voiceStarterFeatures")}</button>
-          <button type="button" onClick={() => showStarter("privacy")}>{t("voiceStarterPrivacy")}</button>
-          <button type="button" onClick={() => showStarter("example")}>{t("voiceStarterExample")}</button>
-          <button type="button" className="voice-modal-mute" onClick={() => {
-            setIsMuted((muted) => {
-              const nextMuted = !muted;
-              if (nextMuted && window.speechSynthesis) window.speechSynthesis.cancel();
-              return nextMuted;
-            });
-          }}>
+          <button type="button" onClick={() => showStarter("features")}>
+            {t("voiceStarterFeatures")}
+          </button>
+          <button type="button" onClick={() => showStarter("privacy")}>
+            {t("voiceStarterPrivacy")}
+          </button>
+          <button type="button" onClick={() => showStarter("example")}>
+            {t("voiceStarterExample")}
+          </button>
+          <button
+            type="button"
+            className="voice-modal-mute"
+            onClick={() => {
+              setIsMuted((muted) => {
+                const nextMuted = !muted;
+                if (nextMuted && window.speechSynthesis) window.speechSynthesis.cancel();
+                return nextMuted;
+              });
+            }}
+          >
             {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
             {isMuted ? t("voiceUnmute") : t("voiceMute")}
           </button>

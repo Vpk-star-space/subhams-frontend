@@ -534,17 +534,22 @@ const VOICE_ASSISTANT_CONTENT = {
       "Switch the full app between English and Telugu",
       "Adaptive Cool & Butter-Smooth Engine automatically adjusts to your phone's hardware and battery to stay cool, fast, and smooth without a heavy load",
     ],
-    featureSummary: "Track your rupee balance, add money in a few taps, settle pending entries, export JPG statements, calculate interest, switch between English and Telugu, and let Adaptive Cool Mode adjust to your device and battery for smooth performance.",
-    aboutBefore: "This is Subhams PMMS (Personal Money Management System), built under Subhams Networks by Founder & Product Manager",
+    featureSummary:
+      "Track your rupee balance, add money in a few taps, settle pending entries, export JPG statements, calculate interest, switch between English and Telugu, and let Adaptive Cool Mode adjust to your device and battery for smooth performance.",
+    aboutBefore:
+      "This is Subhams PMMS (Personal Money Management System), built under Subhams Networks by Founder & Product Manager",
     founderName: "Venkata Pavan Kumar Amarthaluri",
-    aboutAfter: ". It is designed for everyone—from villages to cities—to track daily money privately, smoothly, and effortlessly in English and Telugu.",
-    aboutSummary: "This is Subhams PMMS, the Personal Money Management System built under Subhams Networks by Founder and Product Manager Venkata Pavan Kumar Amarthaluri. It helps people in villages and cities track daily money privately and easily in English and Telugu.",
+    aboutAfter:
+      ". It is designed for everyone—from villages to cities—to track daily money privately, smoothly, and effortlessly in English and Telugu.",
+    aboutSummary:
+      "This is Subhams PMMS, the Personal Money Management System built under Subhams Networks by Founder and Product Manager Venkata Pavan Kumar Amarthaluri. It helps people in villages and cities track daily money privately and easily in English and Telugu.",
     privacy: [
       "No bank accounts linked: this app does not connect to your bank, UPI, or ATM PIN. It records the personal entries you choose to add.",
       "Your records are private to your account. Access requires your personal email and 6-digit email OTP, or your own Google sign-in.",
       "Control your devices: open Settings → Devices & Security to review signed-in devices. With normal email login, remove a session or block an unknown device using an email code.",
     ],
-    privacySummary: "Subhams PMMS does not link to your bank, UPI, or ATM PIN. Sign in with your email and OTP or Google. You can review and manage your signed-in devices under Settings, Devices and Security.",
+    privacySummary:
+      "Subhams PMMS does not link to your bank, UPI, or ATM PIN. Sign in with your email and OTP or Google. You can review and manage your signed-in devices under Settings, Devices and Security.",
     entryPrompt: "I heard ₹{amount} for {category}. Choose Income, Expense, or Pending below.",
   },
   te: {
@@ -558,17 +563,21 @@ const VOICE_ASSISTANT_CONTENT = {
       "యాప్ మొత్తాన్ని తెలుగు మరియు ఇంగ్లీష్ మధ్య మార్చండి",
       "అడాప్టివ్ కూల్ & బటర్-స్మూత్ ఇంజిన్ మీ ఫోన్ హార్డ్‌వేర్ మరియు బ్యాటరీకి అనుగుణంగా మారి, అధిక లోడ్ లేకుండా వేగంగా మరియు స్మూత్‌గా పనిచేస్తుంది",
     ],
-    featureSummary: "రూపాయి నిల్వను చూడండి, కొన్ని ట్యాప్‌లలో నమోదు చేయండి, పెండింగ్‌ను ముగించండి, JPG స్టేట్‌మెంట్ పంచుకోండి, వడ్డీ లెక్కించండి, భాష మార్చండి. అడాప్టివ్ కూల్ మోడ్ మీ పరికరం మరియు బ్యాటరీకి అనుగుణంగా స్మూత్‌గా పనిచేస్తుంది.",
+    featureSummary:
+      "రూపాయి నిల్వను చూడండి, కొన్ని ట్యాప్‌లలో నమోదు చేయండి, పెండింగ్‌ను ముగించండి, జేపీజీ స్టేట్‌మెంట్ పంచుకోండి, వడ్డీ లెక్కించండి, భాష మార్చండి. అడాప్టివ్ కూల్ మోడ్ మీ పరికరం మరియు బ్యాటరీకి అనుగుణంగా స్మూత్‌గా పనిచేస్తుంది.",
     aboutBefore: "ఇది Subhams Networks ఆధ్వర్యంలో ఫౌండర్ మరియు ప్రొడక్ట్ మేనేజర్",
     founderName: "వెంకట పవన్ కుమార్ అమర్తలూరి",
-    aboutAfter: " రూపొందించిన Subhams PMMS (వ్యక్తిగత ఆర్థిక నిర్వహణ వ్యవస్థ). గ్రామీణ మరియు పట్టణ వినియోగదారులందరూ తమ డబ్బు లెక్కలను తెలుగు మరియు ఇంగ్లీష్‌లో సులభంగా, సురక్షితంగా చూసుకోవడానికి దీనిని నిర్మించారు.",
-    aboutSummary: "ఇది Subhams Networks ఆధ్వర్యంలో ఫౌండర్ మరియు ప్రొడక్ట్ మేనేజర్ వెంకట పవన్ కుమార్ అమర్తలూరి రూపొందించిన Subhams PMMS, వ్యక్తిగత ఆర్థిక నిర్వహణ వ్యవస్థ. గ్రామీణ మరియు పట్టణ వినియోగదారులందరూ తమ రోజువారీ డబ్బు లెక్కలను తెలుగు మరియు ఇంగ్లీష్‌లో సులభంగా, ప్రైవేట్‌గా చూసుకోవడానికి ఇది రూపొందించబడింది.",
+    aboutAfter:
+      " రూపొందించిన Subhams PMMS (వ్యక్తిగత ఆర్థిక నిర్వహణ వ్యవస్థ). గ్రామీణ మరియు పట్టణ వినియోగదారులందరూ తమ డబ్బు లెక్కలను తెలుగు మరియు ఇంగ్లీష్‌లో సులభంగా, సురక్షితంగా చూసుకోవడానికి దీనిని నిర్మించారు.",
+    aboutSummary:
+      "ఇది సుభమ్స్ పీఎంఎంఎస్, వ్యక్తిగత ఆర్థిక నిర్వహణ వ్యవస్థ. గ్రామీణ మరియు పట్టణ వినియోగదారులందరూ తమ రోజువారీ డబ్బు లెక్కలను తెలుగు మరియు ఇంగ్లీష్‌లో సులభంగా, ప్రైవేట్‌గా చూసుకోవడానికి ఇది రూపొందించబడింది.",
     privacy: [
       "బ్యాంక్ ఖాతా లింక్ చేయబడదు: ఈ యాప్ మీ బ్యాంక్, UPI లేదా ATM PIN‌కు కనెక్ట్ కాదు. మీరు నమోదు చేసే వ్యక్తిగత లావాదేవీలను మాత్రమే ఉంచుతుంది.",
       "మీ రికార్డులు మీ ఖాతాకు మాత్రమే సంబంధించినవి. మీ వ్యక్తిగత ఇమెయిల్ మరియు 6-అంకెల OTP లేదా మీ Google లాగిన్‌తో ఖాతాను తెరవండి.",
       "మీ డివైస్‌లపై నియంత్రణ: సెట్టింగ్స్ → డివైస్‌లు & భద్రతలో లాగిన్ అయిన డివైస్‌లను చూడండి. సాధారణ ఇమెయిల్ లాగిన్‌లో ఇమెయిల్ కోడ్‌తో సెషన్‌ను తొలగించండి లేదా తెలియని డివైస్‌ను బ్లాక్ చేయండి.",
     ],
-    privacySummary: "Subhams PMMS మీ బ్యాంక్, UPI లేదా ATM PIN‌కు లింక్ కాదు. మీ ఇమెయిల్ OTP లేదా Googleతో లాగిన్ అవ్వండి. సెట్టింగ్స్‌లోని డివైస్‌లు & భద్రత ద్వారా లాగిన్ డివైస్‌లను చూసి నిర్వహించండి.",
+    privacySummary:
+      "సుభమ్స్ పీఎంఎంఎస్ మీ బ్యాంక్, యూపీఐ లేదా ఏటీఎం పిన్‌కు లింక్ కాదు. మీ ఇమెయిల్ ఓటీపీ లేదా గూగుల్‌తో లాగిన్ అవ్వండి. సెట్టింగ్స్‌లోని డివైస్‌లు మరియు భద్రత ద్వారా లాగిన్ డివైస్‌లను చూసి నిర్వహించండి.",
     entryPrompt: "₹{amount} {category} కోసం విన్నాను. ఆదాయం, ఖర్చు లేదా పెండింగ్ ఎంచుకోండి.",
   },
 };
@@ -591,9 +600,10 @@ export const routeVoiceAssistantIntent = (transcript) => {
   if (!text) return "unknown";
   const matches = (phrases) => phrases.some((phrase) => hasVoicePhrase(text, phrase));
 
-  const hasMoneyIntent = /[0-9౦-౯₹]/u.test(rawText)
-    || /\b(?:rs\.?|inr)\b/i.test(rawText)
-    || matches([
+  const hasMoneyIntent =
+    /[0-9౦-౯₹]/u.test(rawText) ||
+    /\b(?:rs\.?|inr)\b/i.test(rawText) ||
+    matches([
       "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
       "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
       "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
@@ -610,25 +620,41 @@ export const routeVoiceAssistantIntent = (transcript) => {
     ]);
   if (hasMoneyIntent) return "transaction";
 
-  if (matches([
-    "who made this", "who built this", "who created this", "founder", "owner", "developer", "product manager", "pm",
-    "who are you", "what is your name", "about app", "about subhams", "pavan",
-    "ఎవరు తయారు చేశారు", "ఎవరు రూపొందించారు", "వ్యవస్థాపకుడు", "యాప్ పేరు", "గురించి",
-  ])) return "about";
-  if (matches([
-    "safe", "secure", "security", "privacy", "bank", "bank account", "upi", "trust",
-    "who can see", "devices", "device", "multi device", "email", "google", "సురక్షితం", "ప్రైవసీ",
-    "బ్యాంక్", "నమ్మకం", "ఎవరైనా చూస్తారా", "డివైస్", "surakshitam", "bhadrata", "privacy",
-    "namakam", "evaraina chustara", "bahu device",
-  ])) return "privacy";
-  if (matches([
-    "features", "explain", "how to use", "what can you do", "help", "ఫీచర్లు",
-    "ఎలా వాడాలి", "వివరించు", "సహాయం", "ela vadali", "vivarinchu", "sahayam",
-    "adaptive", "cool mode", "అడాప్టివ్", "కూల్ మోడ్",
-  ])) return "features";
-  if (matches([
-    "hi", "hello", "hey", "good morning", "namaskaram", "namaste", "హాయ్", "హలో", "నమస్కారం",
-  ])) return "greeting";
+  if (
+    matches([
+      "who made this", "who built this", "who created this", "founder", "owner", "developer",
+      "product manager", "pm", "who are you", "what is your name", "about app", "about subhams",
+      "pavan", "ఎవరు తయారు చేశారు", "ఎవరు రూపొందించారు", "వ్యవస్థాపకుడు", "యాప్ పేరు", "గురించి",
+    ])
+  ) {
+    return "about";
+  }
+  if (
+    matches([
+      "safe", "secure", "security", "privacy", "bank", "bank account", "upi", "trust",
+      "who can see", "devices", "device", "multi device", "email", "google", "సురక్షితం",
+      "ప్రైవసీ", "బ్యాంక్", "నమ్మకం", "ఎవరైనా చూస్తారా", "డివైస్", "surakshitam", "bhadrata",
+      "privacy", "namakam", "evaraina chustara", "bahu device",
+    ])
+  ) {
+    return "privacy";
+  }
+  if (
+    matches([
+      "features", "explain", "how to use", "what can you do", "help", "ఫీచర్లు",
+      "ఎలా వాడాలి", "వివరించు", "సహాయం", "ela vadali", "vivarinchu", "sahayam",
+      "adaptive", "cool mode", "అడాప్టివ్", "కూల్ మోడ్",
+    ])
+  ) {
+    return "features";
+  }
+  if (
+    matches([
+      "hi", "hello", "hey", "good morning", "namaskaram", "namaste", "హాయ్", "హలో", "నమస్కారం",
+    ])
+  ) {
+    return "greeting";
+  }
   return "unknown";
 };
 
@@ -651,40 +677,44 @@ export const translateCategory = (language, category) => {
 export const getVoiceEntrySpeech = (entry, language = "en") => {
   const isTelugu = language === "te";
   const dateParts = String(entry.date || "").split("-").map(Number);
-  const parsedDate = dateParts.length === 3 && dateParts.every(Number.isFinite)
-    ? new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], 12))
-    : null;
+  const parsedDate =
+    dateParts.length === 3 && dateParts.every(Number.isFinite)
+      ? new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], 12))
+      : null;
   const spokenDate = parsedDate
     ? new Intl.DateTimeFormat(isTelugu ? "te-IN" : "en-IN", {
-      day: "numeric",
-      month: "long",
-      timeZone: "Asia/Kolkata",
-    }).format(parsedDate)
+        day: "numeric",
+        month: "long",
+        timeZone: "Asia/Kolkata",
+      }).format(parsedDate)
     : "";
   const amount = Number(entry.amount || 0).toLocaleString("en-IN");
   const category = translateCategory(language, entry.category);
   const remark = String(entry.remark || "").trim();
 
   if (isTelugu) {
-    const typeLabel = entry.type === "income" ? "ఆదాయం" : entry.type === "pending" ? "పెండింగ్" : "ఖర్చు";
+    const typeLabel =
+      entry.type === "income" ? "ఆదాయం" : entry.type === "pending" ? "పెండింగ్" : "ఖర్చు";
     return `₹${amount} ${category} ${typeLabel}${remark ? `, గమనిక ${remark}` : ""}${spokenDate ? `. ${spokenDate}` : ""}. నమోదు చేయడానికి సరే నొక్కండి.`;
   }
 
-  const typeLabel = entry.type === "income" ? "Income" : entry.type === "pending" ? "Pending" : "Expense";
+  const typeLabel =
+    entry.type === "income" ? "Income" : entry.type === "pending" ? "Pending" : "Expense";
   return `${typeLabel} of ${amount} rupees for ${category}${remark ? `, note ${remark}` : ""}${spokenDate ? `, on ${spokenDate}` : ""}. Tap OK to add.`;
 };
 
-export const categoryEmoji = (category) => ({
-  Food: "🍲",
-  Grocery: "🛒",
-  Petrol: "⛽",
-  Recharge: "📱",
-  Bills: "🧾",
-  Salary: "💰",
-  "Farm/Work": "🌾",
-  Health: "🏥",
-  Other: "📌",
-}[category] || "📌");
+export const categoryEmoji = (category) =>
+  ({
+    Food: "🍲",
+    Grocery: "🛒",
+    Petrol: "⛽",
+    Recharge: "📱",
+    Bills: "🧾",
+    Salary: "💰",
+    "Farm/Work": "🌾",
+    Health: "🏥",
+    Other: "📌",
+  }[category] || "📌");
 
 const EN_SMALL = [
   "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
@@ -701,7 +731,9 @@ const TE_TENS = ["", "", "ఇరవై", "ముప్పై", "నలభై", "
 
 const englishUnderThousand = (value) => {
   if (value < 20) return EN_SMALL[value];
-  if (value < 100) return `${EN_TENS[Math.floor(value / 10)]}${value % 10 ? ` ${EN_SMALL[value % 10]}` : ""}`;
+  if (value < 100) {
+    return `${EN_TENS[Math.floor(value / 10)]}${value % 10 ? ` ${EN_SMALL[value % 10]}` : ""}`;
+  }
   return `${EN_SMALL[Math.floor(value / 100)]} Hundred${value % 100 ? ` ${englishUnderThousand(value % 100)}` : ""}`;
 };
 
@@ -719,7 +751,11 @@ const teluguUnderThousand = (value) => {
 const indianGroups = (value) => {
   const groups = [];
   let remainder = value;
-  for (const [unit, divisor] of [["Crore", 10000000], ["Lakh", 100000], ["Thousand", 1000]]) {
+  for (const [unit, divisor] of [
+    ["Crore", 10000000],
+    ["Lakh", 100000],
+    ["Thousand", 1000],
+  ]) {
     const group = Math.floor(remainder / divisor);
     if (group) groups.push([group, unit]);
     remainder %= divisor;
@@ -733,36 +769,53 @@ export const amountInWords = (rawAmount, language = "en") => {
   const totalPaise = Math.round(Math.abs(amount) * 100);
   const rupees = Math.floor(totalPaise / 100);
   const paise = totalPaise % 100;
-  const negativePrefix = Number(rawAmount) < 0
-    ? (language === "te" ? "మైనస్ " : "Minus ")
-    : "";
+  const negativePrefix =
+    Number(rawAmount) < 0 ? (language === "te" ? "మైనస్ " : "Minus ") : "";
+
   if (!totalPaise) {
-    return language === "te"
-      ? "సున్నా రూపాయలు మాత్రమే"
-      : "Zero Rupees Only";
+    return language === "te" ? "సున్నా రూపాయలు మాత్రమే" : "Zero Rupees Only";
   }
-  const units = language === "te"
-    ? { Crore: "కోట్లు", Lakh: "లక్షలు", Thousand: "వెయ్యి" }
-    : { Crore: "Crore", Lakh: "Lakh", Thousand: "Thousand" };
-  const rupeeWords = indianGroups(rupees).map(([group, unit]) => {
-    if (language === "te" && unit) {
-      const groupWords = group === 1 ? "ఒక" : teluguUnderThousand(group);
-      const groupUnit = unit === "Thousand"
-        ? (group === 1 ? "వెయ్యి" : "వేల")
-        : unit === "Lakh"
-        ? (group === 1 ? "లక్ష" : "లక్షలు")
-        : (group === 1 ? "కోటి" : "కోట్లు");
-      return `${groupWords} ${groupUnit}`;
-    }
-    const groupWords = language === "te" ? teluguUnderThousand(group) : englishUnderThousand(group);
-    const groupUnit = language === "en" && (unit === "Lakh" || unit === "Crore") && group > 1
-      ? `${units[unit]}s`
-      : units[unit];
-    return `${groupWords}${unit ? ` ${groupUnit}` : ""}`;
-  }).join(" ") || (language === "te" ? "సున్నా" : "Zero");
+
+  const units =
+    language === "te"
+      ? { Crore: "కోట్లు", Lakh: "లక్షలు", Thousand: "వెయ్యి" }
+      : { Crore: "Crore", Lakh: "Lakh", Thousand: "Thousand" };
+
+  const rupeeWords =
+    indianGroups(rupees)
+      .map(([group, unit]) => {
+        if (language === "te" && unit) {
+          const groupWords = group === 1 ? "ఒక" : teluguUnderThousand(group);
+          const groupUnit =
+            unit === "Thousand"
+              ? group === 1
+                ? "వెయ్యి"
+                : "వేల"
+              : unit === "Lakh"
+                ? group === 1
+                  ? "లక్ష"
+                  : "లక్షలు"
+                : group === 1
+                  ? "కోటి"
+                  : "కోట్లు";
+          return `${groupWords} ${groupUnit}`;
+        }
+        const groupWords =
+          language === "te" ? teluguUnderThousand(group) : englishUnderThousand(group);
+        const groupUnit =
+          language === "en" && (unit === "Lakh" || unit === "Crore") && group > 1
+            ? `${units[unit]}s`
+            : units[unit];
+        return `${groupWords}${unit ? ` ${groupUnit}` : ""}`;
+      })
+      .join(" ") || (language === "te" ? "సున్నా" : "Zero");
+
   const paiseWords = paise
-    ? language === "te" ? teluguUnderHundred(paise) : englishUnderThousand(paise)
+    ? language === "te"
+      ? teluguUnderHundred(paise)
+      : englishUnderThousand(paise)
     : "";
+
   return language === "te"
     ? `${negativePrefix}${rupeeWords} రూపాయలు${paise ? ` మరియు ${paiseWords} పైసలు` : ""} మాత్రమే`
     : `${negativePrefix}${rupeeWords} Rupees${paise ? ` and ${paiseWords} Paise` : ""} Only`;
