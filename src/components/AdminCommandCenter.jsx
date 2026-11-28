@@ -3,8 +3,7 @@ import {
     ShieldCheck, Send, Power, ArrowLeft, UserCheck, 
     Search, AlertTriangle, Clock, Lock, Bell, CheckCircle2, User, Users, X
 } from 'lucide-react';
-
-const API = process.env.REACT_APP_BACKEND_URL || "https://subhams-backend.onrender.com/api";
+import { API } from "../config/api";
 
 export default function AdminCommandCenter({ token, onBack }) {
     const [stats, setStats] = useState({ 

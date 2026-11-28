@@ -4,13 +4,15 @@ This project was bootstrapped with [Create React App](https://github.com/faceboo
 
 ## Configuration
 
-Set the administrator account email in an uncommitted `.env.local` file:
+Set local configuration in an uncommitted `.env.local` file:
 
 ```env
+REACT_APP_BACKEND_URL=http://localhost:5000/api
 REACT_APP_ADMIN_EMAIL=admin@example.com
+REACT_APP_VAPID_PUBLIC_KEY=your-public-vapid-key
 ```
 
-Replace the example with the intended administrator account email. Create React App reads `REACT_APP_*` variables at build time.
+Use the backend API base URL for the environment being run. The app defaults to the local API on `localhost` and the hosted API elsewhere when this value is omitted. Replace the administrator email and VAPID example with the appropriate values; Create React App reads `REACT_APP_*` variables at build time.
 
 ## Available Scripts
 

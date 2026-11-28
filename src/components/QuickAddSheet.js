@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, MessageSquare, X } from "lucide-react";
 import { amountInWords, categoryEmoji, toISTDateKey, translate, translateCategory } from "../utils/i18n";
 
@@ -42,9 +42,11 @@ export function QuickAddForm({
   onSelectRepeat,
   onSubmit,
   onCancel,
+  amountInputId,
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [selectedRepeatKey, setSelectedRepeatKey] = useState("");
+  const autoFilledTitleRef = useRef("");
   const t = (key) => translate(language, key);
   const categoryLabel = (option) => t(option.key);
 
@@ -54,10 +56,14 @@ export function QuickAddForm({
 
   const selectCategory = (option) => {
     setCategory(option.value);
-    if (amount && Number(amount) > 0 && type && !editing && !selectedRepeatKey) {
-      onSubmit(type, { category: option.value, title: title.trim() || categoryLabel(option) });
-    } else if (!title.trim()) {
-      setTitle(categoryLabel(option));
+    const currentCategoryLabel = categoryLabel(CATEGORY_OPTIONS.find((item) => item.value === category) || CATEGORY_OPTIONS[8]);
+    const previousAutoTitle = autoFilledTitleRef.current || currentCategoryLabel;
+    if (!title.trim() || title.trim() === previousAutoTitle) {
+      const nextTitle = categoryLabel(option);
+      setTitle(nextTitle);
+      autoFilledTitleRef.current = nextTitle;
+    } else {
+      autoFilledTitleRef.current = "";
     }
   };
 
@@ -140,6 +146,7 @@ export function QuickAddForm({
         <div className="amount-entry">
           <span>₹</span>
           <input
+            id={amountInputId}
             type="number"
             inputMode="decimal"
             min="0"
@@ -195,11 +202,6 @@ export function QuickAddForm({
             </button>
           ))}
         </div>
-        {!editing && amount && Number(amount) > 0 && (
-          <p className="quick-add-hint">
-            {t("tapCategorySave")}
-          </p>
-        )}
       </section>
 
       <button type="button" className="quick-details-toggle" onClick={() => setShowDetails((visible) => !visible)} aria-expanded={showDetails}>
@@ -219,7 +221,14 @@ export function QuickAddForm({
           </label>
           <label>
             <span><MessageSquare size={14} /> {t("note")} ({remark.length}/80)</span>
-            <input className="input-field" maxLength={80} placeholder={t("shortNoteOptional")} value={remark} onChange={(event) => setRemark(event.target.value.slice(0, 80))} />
+            <div className="quick-note-input">
+              <input className="input-field" maxLength={80} placeholder={t("shortNoteOptional")} value={remark} onChange={(event) => setRemark(event.target.value.slice(0, 80))} />
+              {remark && (
+                <button type="button" onClick={() => setRemark("")} aria-label={t("clear")} title={t("clear")}>
+                  <X size={15} />
+                </button>
+              )}
+            </div>
           </label>
         </div>
       )}

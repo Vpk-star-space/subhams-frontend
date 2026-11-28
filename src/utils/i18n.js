@@ -27,6 +27,8 @@ export const UI_TEXT = {
     expense: "Expense",
     pending: "Pending",
     balance: "Balance",
+    hideBalance: "Hide balance",
+    showBalance: "Show balance",
     received: "Received",
     paid: "Paid",
     signIn: "Sign In",
@@ -44,7 +46,6 @@ export const UI_TEXT = {
     chooseTypeFirst: "Choose type first",
     enterAmount: "Enter amount",
     tapCategory: "Tap a category",
-    tapCategorySave: "Tap a category to save this entry instantly.",
     quickRepeat: "Quick repeat",
     amountWordsPreview: "In words",
     voiceButton: "Voice",
@@ -66,8 +67,10 @@ export const UI_TEXT = {
     voiceExamplesTitle: "Try saying:",
     voiceFeatureTitle: "Subhams PMMS features",
     voicePrivacyTitle: "Your Privacy & Security",
+    voiceAboutTitle: "About Subhams PMMS",
     voiceUnknown: "I didn't understand that yet. Ask about features or privacy, or describe a money entry.",
     voicePreviewTitle: "Entry Preview",
+    voiceTypeInferred: "Type suggested from the category — please confirm",
     voiceMissingAmount: "I didn't catch the amount. Please speak it again or enter it below.",
     voiceMissingType: "I heard the amount, but not the type. Choose Income, Expense, or Pending below.",
     voiceOkAdd: "OK, Add Entry",
@@ -76,6 +79,8 @@ export const UI_TEXT = {
     voiceRecognitionUnsupported: "Voice recognition isn't supported in this browser. You can type below.",
     voiceMicError: "Microphone access or voice recognition failed. Check permission and try again.",
     voiceSaving: "Saving entry…",
+    voiceSaveFailed: "Could not save this entry. Please try again.",
+    voiceSaveSuccess: "Saved successfully.",
     voiceAmount: "Amount",
     voiceCategory: "Category",
     voiceDate: "Date",
@@ -139,6 +144,63 @@ export const UI_TEXT = {
     settings: "Settings",
     profile: "Profile",
     alerts: "Alerts",
+    devicePerformance: "Device Performance",
+    performanceAuto: "Auto (Recommended)",
+    performanceSmooth: "Smooth Glass",
+    performanceLite: "Ultra-Cool Lite",
+    activePerformance: "Active: {mode}",
+    performanceSaveError: "Could not save the performance preference.",
+    performanceBadgeSmooth: "Cool & Smooth",
+    performanceBadgeLite: "Adaptive Lite",
+    performanceTooltip: "Adapts to keep your device cool, light, and smooth.",
+    showVaultTray: "Show notes and coins",
+    hideVaultTray: "Hide notes and coins",
+    wakingServer: "Waking up the secure server… Free cloud server sleeps when idle (usually ready in 10–30 sec).",
+    loadingSecureData: "Loading your secure account…",
+    connectingAttempt: "Connecting to server (Attempt {attempt}/3)…",
+    tickerMessage: "🚀 Welcome to Subhams PMMS! Live Indian Rupee Vault, one-tap Liquid Glass JPG receipts, and full device control.",
+    loginGuideHeading: "Simple, Private Money Tracking",
+    loginGuideSubtitle: "Track your money simply and securely.",
+    guideSecureTitle: "Secure sign-in",
+    guideSecureDescription: "Sign in with Google or use your email, password, and a 6-digit code.",
+    guideVaultTitle: "Live Indian Rupee Vault",
+    guideVaultDescription: "See your exact balance as Indian notes and coins.",
+    guideReceiptTitle: "Liquid Glass JPG receipts",
+    guideReceiptDescription: "Save statements or share a receipt in one tap.",
+    guideDevicesTitle: "Your devices, your control",
+    guideDevicesDescription: "Review signed-in devices and remove or block unknown ones.",
+    guideAdaptiveTitle: "🌿 Adaptive Cool & Smooth",
+    guideAdaptiveDescription: "Automatically adapts to your device and battery to stay cool and smooth.",
+    guestLanguage: "Switch login language",
+    createAccount: "Create Account",
+    sending: "Sending…",
+    verifying: "Verifying…",
+    usernameOrEmail: "Username or Email",
+    password: "Password",
+    loginChecking: "Checking credentials…",
+    sixDigitEmailOtp: "6-Digit Email OTP",
+    forgotPassword: "Forgot Password?",
+    orContinueWith: "OR CONTINUE WITH",
+    byContinuing: "By continuing, you agree to Subhams Networks",
+    privacyPolicyTerms: "Privacy Policy & Terms",
+    cancel: "Cancel",
+    emailAddressExample: "Email Address (e.g. you@gmail.com)",
+    chooseUsername: "Choose a Username (min 3 letters)",
+    createPassword: "Create Password (min 6 characters)",
+    sendVerificationCode: "Send Verification Code",
+    verifyYourEmail: "Verify Your Email",
+    enterCodeSentTo: "Enter the 6-digit code sent to",
+    verifyCreateAccount: "Verify & Create Account",
+    backEditDetails: "← Back & Edit Details",
+    resetPassword: "Reset Password",
+    resetPasswordDescription: "Enter your registered email to receive a 6-digit reset code.",
+    registeredEmailAddress: "Registered Email Address",
+    sendResetCode: "Send Reset Code",
+    backToSignIn: "← Back to Sign In",
+    setNewPassword: "Set New Password",
+    codeSentTo: "Code sent to",
+    enterNewPassword: "Enter New Password (min 6 chars)",
+    saveNewPassword: "Save New Password",
     devicesSecurity: "Devices & Security",
     registeredEmail: "Registered Email",
     displayName: "Display Name",
@@ -159,6 +221,14 @@ export const UI_TEXT = {
     applyFilter: "Apply Filter",
     reset: "Reset",
     recordsShowing: "Showing {filtered} filtered of {total} total records",
+    homeRecentCount: "Showing {shown} of {total}",
+    historyCount: "Showing {shown} of {total} transactions",
+    showFiveMore: "Show 5 More ({remaining} left)",
+    showAllTransactions: "Show All ({total})",
+    showFirstFive: "Show Less (5)",
+    topSpendChip: "Top Spend: {category} {amount} ({percent}%)",
+    pendingChip: "{amount} Pending — Tap to settle",
+    todayPaceChip: "Today: +{income} / -{expense}",
     downloadStatement: "Save Statement (JPG)",
     statementScope: "Choose statement records",
     allRecords: "All Records",
@@ -209,6 +279,8 @@ export const UI_TEXT = {
     expense: "ఖర్చు",
     pending: "పెండింగ్",
     balance: "నిల్వ",
+    hideBalance: "నిల్వ దాచు",
+    showBalance: "నిల్వ చూపించు",
     received: "అందింది",
     paid: "చెల్లించారు",
     signIn: "లాగిన్",
@@ -226,7 +298,6 @@ export const UI_TEXT = {
     chooseTypeFirst: "ముందుగా రకాన్ని ఎంచుకోండి",
     enterAmount: "మొత్తం నమోదు చేయండి",
     tapCategory: "వర్గాన్ని తాకండి",
-    tapCategorySave: "నమోదును వెంటనే సేవ్ చేయడానికి వర్గాన్ని తాకండి.",
     quickRepeat: "మళ్లీ నమోదు",
     amountWordsPreview: "పదాల్లో",
     voiceButton: "వాయిస్",
@@ -248,8 +319,10 @@ export const UI_TEXT = {
     voiceExamplesTitle: "ఇలా చెప్పండి:",
     voiceFeatureTitle: "Subhams PMMS ఫీచర్లు",
     voicePrivacyTitle: "మీ గోప్యత & భద్రత",
+    voiceAboutTitle: "Subhams PMMS గురించి",
     voiceUnknown: "అర్థం కాలేదు. ఫీచర్లు లేదా ప్రైవసీ గురించి అడగండి, లేదా లావాదేవీ వివరించండి.",
     voicePreviewTitle: "నమోదు ప్రివ్యూ",
+    voiceTypeInferred: "వర్గం ఆధారంగా రకం సూచించబడింది — దయచేసి నిర్ధారించండి",
     voiceMissingAmount: "మొత్తం వినిపించలేదు. మళ్లీ చెప్పండి లేదా కింద నమోదు చేయండి.",
     voiceMissingType: "మొత్తం వినిపించింది, కానీ రకం తెలియలేదు. ఆదాయం, ఖర్చు లేదా పెండింగ్ ఎంచుకోండి.",
     voiceOkAdd: "సరే, నమోదు చేయి",
@@ -258,6 +331,8 @@ export const UI_TEXT = {
     voiceRecognitionUnsupported: "ఈ బ్రౌజర్‌లో వాయిస్ గుర్తింపు లేదు. కింద టైప్ చేయవచ్చు.",
     voiceMicError: "మైక్రోఫోన్ లేదా వాయిస్ గుర్తింపు విఫలమైంది. అనుమతిని తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
     voiceSaving: "నమోదు సేవ్ అవుతోంది…",
+    voiceSaveFailed: "ఈ నమోదును సేవ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
+    voiceSaveSuccess: "విజయవంతంగా సేవ్ అయింది.",
     voiceAmount: "మొత్తం",
     voiceCategory: "వర్గం",
     voiceDate: "తేదీ",
@@ -321,6 +396,63 @@ export const UI_TEXT = {
     settings: "సెట్టింగులు",
     profile: "ప్రొఫైల్",
     alerts: "సూచనలు",
+    devicePerformance: "పరికర పనితీరు",
+    performanceAuto: "ఆటో (సిఫార్సు చేయబడింది)",
+    performanceSmooth: "స్మూత్ గ్లాస్",
+    performanceLite: "తక్కువ వనరుల మోడ్",
+    activePerformance: "ప్రస్తుతం: {mode}",
+    performanceSaveError: "పనితీరు ఎంపికను సేవ్ చేయలేకపోయాము.",
+    performanceBadgeSmooth: "కూల్ & స్మూత్",
+    performanceBadgeLite: "అడాప్టివ్ లైట్",
+    performanceTooltip: "మీ పరికరం చల్లగా, తేలికగా, స్మూత్‌గా ఉండేలా ఇది స్వయంగా మారుతుంది.",
+    showVaultTray: "నోట్లు మరియు నాణేలు చూపించు",
+    hideVaultTray: "నోట్లు మరియు నాణేలు దాచు",
+    wakingServer: "సురక్షిత సర్వర్ ప్రారంభమవుతోంది… కొద్దిసేపు వాడకపోతే సర్వర్ నిద్రలోకి వెళ్తుంది (10–30 సెకన్లలో సిద్ధమవుతుంది).",
+    loadingSecureData: "మీ సురక్షిత ఖాతా వివరాలు లోడ్ అవుతున్నాయి…",
+    connectingAttempt: "సర్వర్‌కు కనెక్ట్ అవుతోంది (ప్రయత్నం {attempt}/3)…",
+    tickerMessage: "🚀 Subhams PMMS‌కు స్వాగతం! ప్రత్యక్ష రూపాయి వాల్ట్, ఒక్క ట్యాప్ JPG రసీదులు, మీ పరికరాలపై పూర్తి నియంత్రణ.",
+    loginGuideHeading: "సులభమైన, ప్రైవేట్ డబ్బు లెక్కలు",
+    loginGuideSubtitle: "మీ డబ్బు లెక్కలను సులభంగా మరియు సురక్షితంగా చూడండి.",
+    guideSecureTitle: "సురక్షిత లాగిన్",
+    guideSecureDescription: "Googleతో లేదా ఇమెయిల్, పాస్‌వర్డ్, 6-అంకెల కోడ్‌తో లాగిన్ అవ్వండి.",
+    guideVaultTitle: "ప్రత్యక్ష భారతీయ రూపాయి వాల్ట్",
+    guideVaultDescription: "మీ ఖచ్చితమైన నిల్వను భారతీయ నోట్లు, నాణేల రూపంలో చూడండి.",
+    guideReceiptTitle: "Liquid Glass JPG రసీదులు",
+    guideReceiptDescription: "ఒక్క ట్యాప్‌తో స్టేట్‌మెంట్లు సేవ్ చేయండి లేదా రసీదును పంచుకోండి.",
+    guideDevicesTitle: "మీ పరికరాలు, మీ నియంత్రణ",
+    guideDevicesDescription: "లాగిన్ పరికరాలను చూసి, తెలియని వాటిని తొలగించండి లేదా బ్లాక్ చేయండి.",
+    guideAdaptiveTitle: "🌿 అడాప్టివ్ కూల్ & స్మూత్",
+    guideAdaptiveDescription: "చల్లగా, స్మూత్‌గా ఉండేందుకు మీ పరికరం మరియు బ్యాటరీకి అనుగుణంగా మారుతుంది.",
+    guestLanguage: "లాగిన్ భాష మార్చండి",
+    createAccount: "ఖాతా సృష్టించండి",
+    sending: "పంపుతోంది…",
+    verifying: "ధృవీకరిస్తోంది…",
+    usernameOrEmail: "వినియోగదారు పేరు లేదా ఇమెయిల్",
+    password: "పాస్‌వర్డ్",
+    loginChecking: "లాగిన్ వివరాలు తనిఖీ అవుతున్నాయి…",
+    sixDigitEmailOtp: "6 అంకెల ఇమెయిల్ OTP",
+    forgotPassword: "పాస్‌వర్డ్ మర్చిపోయారా?",
+    orContinueWith: "లేదా దీనితో కొనసాగండి",
+    byContinuing: "కొనసాగించడం ద్వారా, మీరు Subhams Networks నిబంధనలను అంగీకరిస్తున్నారు",
+    privacyPolicyTerms: "గోప్యతా విధానం & నిబంధనలు",
+    cancel: "రద్దు చేయండి",
+    emailAddressExample: "ఇమెయిల్ చిరునామా (ఉదా. you@gmail.com)",
+    chooseUsername: "వినియోగదారు పేరు ఎంచుకోండి (కనీసం 3 అక్షరాలు)",
+    createPassword: "పాస్‌వర్డ్ సృష్టించండి (కనీసం 6 అక్షరాలు)",
+    sendVerificationCode: "ధృవీకరణ కోడ్ పంపండి",
+    verifyYourEmail: "మీ ఇమెయిల్‌ను ధృవీకరించండి",
+    enterCodeSentTo: "పంపిన 6 అంకెల కోడ్‌ను నమోదు చేయండి:",
+    verifyCreateAccount: "ధృవీకరించి ఖాతా సృష్టించండి",
+    backEditDetails: "← వెనక్కి వెళ్లి వివరాలు సవరించండి",
+    resetPassword: "పాస్‌వర్డ్ రీసెట్ చేయండి",
+    resetPasswordDescription: "6 అంకెల రీసెట్ కోడ్ పొందడానికి నమోదిత ఇమెయిల్‌ను నమోదు చేయండి.",
+    registeredEmailAddress: "నమోదిత ఇమెయిల్ చిరునామా",
+    sendResetCode: "రీసెట్ కోడ్ పంపండి",
+    backToSignIn: "← లాగిన్‌కు తిరిగి వెళ్లండి",
+    setNewPassword: "కొత్త పాస్‌వర్డ్ సెట్ చేయండి",
+    codeSentTo: "కోడ్ పంపిన ఇమెయిల్:",
+    enterNewPassword: "కొత్త పాస్‌వర్డ్ నమోదు చేయండి (కనీసం 6 అక్షరాలు)",
+    saveNewPassword: "కొత్త పాస్‌వర్డ్ సేవ్ చేయండి",
     devicesSecurity: "పరికరాలు & భద్రత",
     registeredEmail: "నమోదు చేసిన ఇమెయిల్",
     displayName: "ప్రదర్శన పేరు",
@@ -341,6 +473,14 @@ export const UI_TEXT = {
     applyFilter: "ఫిల్టర్ వర్తింపజేయండి",
     reset: "మళ్లీ అమర్చండి",
     recordsShowing: "మొత్తం {total}లో {filtered} సరిపోలిన రికార్డులు",
+    homeRecentCount: "మొత్తం {total}లో {shown} చూపిస్తున్నాం",
+    historyCount: "మొత్తం {total} లావాదేవీలలో {shown} చూపిస్తున్నాం",
+    showFiveMore: "మరో 5 చూపించు ({remaining} మిగిలాయి)",
+    showAllTransactions: "అన్నీ చూపించు ({total})",
+    showFirstFive: "తక్కువ చూపించు (5)",
+    topSpendChip: "ఎక్కువ ఖర్చు: {category} {amount} ({percent}%)",
+    pendingChip: "{amount} పెండింగ్ — చెల్లింపుకు తాకండి",
+    todayPaceChip: "ఈరోజు: +{income} / -{expense}",
     downloadStatement: "స్టేట్‌మెంట్ సేవ్ చేయండి (JPG)",
     statementScope: "స్టేట్‌మెంట్ రికార్డులను ఎంచుకోండి",
     allRecords: "అన్ని రికార్డులు",
@@ -392,8 +532,13 @@ const VOICE_ASSISTANT_CONTENT = {
       "Liquid Glass JPG receipts and statements to share on WhatsApp",
       "Local and bank interest calculator with English or Telugu sharing",
       "Switch the full app between English and Telugu",
+      "Adaptive Cool & Butter-Smooth Engine automatically adjusts to your phone's hardware and battery to stay cool, fast, and smooth without a heavy load",
     ],
-    featureSummary: "Track your rupee balance, add money in a few taps, settle pending entries, export JPG statements, calculate interest, and switch between English and Telugu.",
+    featureSummary: "Track your rupee balance, add money in a few taps, settle pending entries, export JPG statements, calculate interest, switch between English and Telugu, and let Adaptive Cool Mode adjust to your device and battery for smooth performance.",
+    aboutBefore: "This is Subhams PMMS (Personal Money Management System), built under Subhams Networks by Founder & Product Manager",
+    founderName: "Venkata Pavan Kumar Amarthaluri",
+    aboutAfter: ". It is designed for everyone—from villages to cities—to track daily money privately, smoothly, and effortlessly in English and Telugu.",
+    aboutSummary: "This is Subhams PMMS, the Personal Money Management System built under Subhams Networks by Founder and Product Manager Venkata Pavan Kumar Amarthaluri. It helps people in villages and cities track daily money privately and easily in English and Telugu.",
     privacy: [
       "No bank accounts linked: this app does not connect to your bank, UPI, or ATM PIN. It records the personal entries you choose to add.",
       "Your records are private to your account. Access requires your personal email and 6-digit email OTP, or your own Google sign-in.",
@@ -411,8 +556,13 @@ const VOICE_ASSISTANT_CONTENT = {
       "WhatsAppలో పంచుకోగల Liquid Glass JPG రసీదులు మరియు స్టేట్‌మెంట్లు",
       "స్థానిక మరియు బ్యాంక్ వడ్డీ కాలిక్యులేటర్, తెలుగు లేదా ఇంగ్లీష్ షేరింగ్",
       "యాప్ మొత్తాన్ని తెలుగు మరియు ఇంగ్లీష్ మధ్య మార్చండి",
+      "అడాప్టివ్ కూల్ & బటర్-స్మూత్ ఇంజిన్ మీ ఫోన్ హార్డ్‌వేర్ మరియు బ్యాటరీకి అనుగుణంగా మారి, అధిక లోడ్ లేకుండా వేగంగా మరియు స్మూత్‌గా పనిచేస్తుంది",
     ],
-    featureSummary: "రూపాయి నిల్వను చూడండి, కొన్ని ట్యాప్‌లలో నమోదు చేయండి, పెండింగ్‌ను ముగించండి, JPG స్టేట్‌మెంట్ పంచుకోండి, వడ్డీ లెక్కించండి, భాష మార్చండి.",
+    featureSummary: "రూపాయి నిల్వను చూడండి, కొన్ని ట్యాప్‌లలో నమోదు చేయండి, పెండింగ్‌ను ముగించండి, JPG స్టేట్‌మెంట్ పంచుకోండి, వడ్డీ లెక్కించండి, భాష మార్చండి. అడాప్టివ్ కూల్ మోడ్ మీ పరికరం మరియు బ్యాటరీకి అనుగుణంగా స్మూత్‌గా పనిచేస్తుంది.",
+    aboutBefore: "ఇది Subhams Networks ఆధ్వర్యంలో ఫౌండర్ మరియు ప్రొడక్ట్ మేనేజర్",
+    founderName: "వెంకట పవన్ కుమార్ అమర్తలూరి",
+    aboutAfter: " రూపొందించిన Subhams PMMS (వ్యక్తిగత ఆర్థిక నిర్వహణ వ్యవస్థ). గ్రామీణ మరియు పట్టణ వినియోగదారులందరూ తమ డబ్బు లెక్కలను తెలుగు మరియు ఇంగ్లీష్‌లో సులభంగా, సురక్షితంగా చూసుకోవడానికి దీనిని నిర్మించారు.",
+    aboutSummary: "ఇది Subhams Networks ఆధ్వర్యంలో ఫౌండర్ మరియు ప్రొడక్ట్ మేనేజర్ వెంకట పవన్ కుమార్ అమర్తలూరి రూపొందించిన Subhams PMMS, వ్యక్తిగత ఆర్థిక నిర్వహణ వ్యవస్థ. గ్రామీణ మరియు పట్టణ వినియోగదారులందరూ తమ రోజువారీ డబ్బు లెక్కలను తెలుగు మరియు ఇంగ్లీష్‌లో సులభంగా, ప్రైవేట్‌గా చూసుకోవడానికి ఇది రూపొందించబడింది.",
     privacy: [
       "బ్యాంక్ ఖాతా లింక్ చేయబడదు: ఈ యాప్ మీ బ్యాంక్, UPI లేదా ATM PIN‌కు కనెక్ట్ కాదు. మీరు నమోదు చేసే వ్యక్తిగత లావాదేవీలను మాత్రమే ఉంచుతుంది.",
       "మీ రికార్డులు మీ ఖాతాకు మాత్రమే సంబంధించినవి. మీ వ్యక్తిగత ఇమెయిల్ మరియు 6-అంకెల OTP లేదా మీ Google లాగిన్‌తో ఖాతాను తెరవండి.",
@@ -436,10 +586,35 @@ const hasVoicePhrase = (text, phrase) => {
 };
 
 export const routeVoiceAssistantIntent = (transcript) => {
-  const text = String(transcript || "").toLocaleLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
+  const rawText = String(transcript || "");
+  const text = rawText.toLocaleLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
   if (!text) return "unknown";
   const matches = (phrases) => phrases.some((phrase) => hasVoicePhrase(text, phrase));
 
+  const hasMoneyIntent = /[0-9౦-౯₹]/u.test(rawText)
+    || /\b(?:rs\.?|inr)\b/i.test(rawText)
+    || matches([
+      "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+      "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+      "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+      "hundred", "thousand", "lakh", "lakhs", "crore", "crores",
+      "padi", "padhi", "rendu", "moodu", "nalugu", "aidu", "iravai", "muppai", "nalabhai",
+      "yaabhai", "yabhai", "vanda", "vandalu", "nooru", "veyyi", "veeyi",
+      "పది", "ఇరవై", "యాభై", "వంద", "వందలు", "నూరు", "రెండు", "మూడు", "నాలుగు", "ఐదు",
+      "వెయ్యి", "వేలు", "లక్ష", "లక్షలు", "కోటి", "కోట్లు",
+      "paid", "spent", "received", "income", "expense", "expenses", "expensive", "pending",
+      "lent", "lend", "owe", "owes", "due", "pay", "salary", "earned", "credit", "credited",
+      "karchu", "kharchu", "adayam", "aadayam", "baki", "baaki", "ఖర్చు", "ఖర్చులు",
+      "ఖర్చయింది", "ఆదాయం", "ఆదాయము", "బాకీ", "బాకీలు", "చెల్లించా", "చెల్లించాను",
+      "వచ్చింది", "వచ్చాయి", "అప్పు", "జీతం",
+    ]);
+  if (hasMoneyIntent) return "transaction";
+
+  if (matches([
+    "who made this", "who built this", "who created this", "founder", "owner", "developer", "product manager", "pm",
+    "who are you", "what is your name", "about app", "about subhams", "pavan",
+    "ఎవరు తయారు చేశారు", "ఎవరు రూపొందించారు", "వ్యవస్థాపకుడు", "యాప్ పేరు", "గురించి",
+  ])) return "about";
   if (matches([
     "safe", "secure", "security", "privacy", "bank", "bank account", "upi", "trust",
     "who can see", "devices", "device", "multi device", "email", "google", "సురక్షితం", "ప్రైవసీ",
@@ -449,11 +624,12 @@ export const routeVoiceAssistantIntent = (transcript) => {
   if (matches([
     "features", "explain", "how to use", "what can you do", "help", "ఫీచర్లు",
     "ఎలా వాడాలి", "వివరించు", "సహాయం", "ela vadali", "vivarinchu", "sahayam",
+    "adaptive", "cool mode", "అడాప్టివ్", "కూల్ మోడ్",
   ])) return "features";
   if (matches([
     "hi", "hello", "hey", "good morning", "namaskaram", "namaste", "హాయ్", "హలో", "నమస్కారం",
   ])) return "greeting";
-  return "transaction";
+  return "unknown";
 };
 
 export const translateCategory = (language, category) => {
@@ -470,6 +646,32 @@ export const translateCategory = (language, category) => {
   };
   const key = keys[category];
   return key ? translate(language, key) : category || translate(language, "other");
+};
+
+export const getVoiceEntrySpeech = (entry, language = "en") => {
+  const isTelugu = language === "te";
+  const dateParts = String(entry.date || "").split("-").map(Number);
+  const parsedDate = dateParts.length === 3 && dateParts.every(Number.isFinite)
+    ? new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], 12))
+    : null;
+  const spokenDate = parsedDate
+    ? new Intl.DateTimeFormat(isTelugu ? "te-IN" : "en-IN", {
+      day: "numeric",
+      month: "long",
+      timeZone: "Asia/Kolkata",
+    }).format(parsedDate)
+    : "";
+  const amount = Number(entry.amount || 0).toLocaleString("en-IN");
+  const category = translateCategory(language, entry.category);
+  const remark = String(entry.remark || "").trim();
+
+  if (isTelugu) {
+    const typeLabel = entry.type === "income" ? "ఆదాయం" : entry.type === "pending" ? "పెండింగ్" : "ఖర్చు";
+    return `₹${amount} ${category} ${typeLabel}${remark ? `, గమనిక ${remark}` : ""}${spokenDate ? `. ${spokenDate}` : ""}. నమోదు చేయడానికి సరే నొక్కండి.`;
+  }
+
+  const typeLabel = entry.type === "income" ? "Income" : entry.type === "pending" ? "Pending" : "Expense";
+  return `${typeLabel} of ${amount} rupees for ${category}${remark ? `, note ${remark}` : ""}${spokenDate ? `, on ${spokenDate}` : ""}. Tap OK to add.`;
 };
 
 export const categoryEmoji = (category) => ({

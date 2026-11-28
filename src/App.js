@@ -4,28 +4,33 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid
 } from "recharts";
 import { GoogleLogin } from "@react-oauth/google";
-import html2canvas from "html2canvas";
 import {
   Fingerprint, Calculator, Lock, Mail, ExternalLink, Code, User,
   Bell, BellOff, BellRing, Check, X, Share2, Power,
   Shield, Smartphone, Monitor, Tablet, Home, List, BarChart2,
   Settings, Search, Trash2, Edit2, LogOut, RefreshCw,
   AlertTriangle, ChevronDown, ChevronUp, ArrowRight, Eye, EyeOff,
-  Key, Ban, Sparkles, Wallet, Image as ImageIcon,
-  Zap, ZapOff, MessageSquare, Mic
+  Key, Ban, Image as ImageIcon, MessageSquare, Mic
 } from "lucide-react";
 
 import AdminCommandCenter from "./components/AdminCommandCenter";
 import CurrencyVault from "./components/CurrencyVault";
 import QuickAddSheet, { QuickAddForm } from "./components/QuickAddSheet";
 import VoiceAssistantModal from "./components/VoiceAssistantModal";
-import { amountInWords, categoryEmoji, toISTDateKey, translate, translateCategory } from "./utils/i18n";
+import "./App.css";
+import { ADMIN_EMAIL, API, PUBLIC_VAPID_KEY } from "./config/api";
+import { categoryEmoji, toISTDateKey, translate, translateCategory } from "./utils/i18n";
+import { createReceiptExporter } from "./utils/receiptExport";
+import {
+  isBatteryLowAndDischarging,
+  readPerformancePreference,
+  resolvePerformanceTier,
+  startFrameRateSample,
+  writePerformancePreference,
+} from "./utils/devicePerformance";
 
 const isMaintenanceMode = false;
 const targetRestoreTime = "28-11-2026 at 05:00 PM";
-const API = process.env.REACT_APP_BACKEND_URL || "http://localhost:5000/api";
-const PUBLIC_VAPID_KEY = process.env.REACT_APP_VAPID_PUBLIC_KEY || "YOUR_PUBLIC_VAPID_PUBLIC_KEY_HERE";
-const ADMIN_EMAIL = String(process.env.REACT_APP_ADMIN_EMAIL || "").trim().toLowerCase();
 
 const DEVICE_ERROR_MSG =
   "⚠️ Connection issue: Your network or device is temporarily blocking the request. Please check your internet and try again.";
@@ -140,1431 +145,9 @@ const smStyles = {
   },
 };
 
-const globalStyles = `
-  * { box-sizing: border-box; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    overflow-x: hidden;
-    background:
-      radial-gradient(ellipse at 12% 8%, rgba(147,197,253,.48), transparent 34%),
-      radial-gradient(ellipse at 88% 26%, rgba(196,181,253,.42), transparent 34%),
-      radial-gradient(ellipse at 45% 88%, rgba(110,231,183,.36), transparent 38%),
-      radial-gradient(ellipse at 94% 92%, rgba(253,230,138,.34), transparent 30%),
-      linear-gradient(135deg, #eaf4ff 0%, #f5efff 48%, #e8fbf2 100%);
-    background-attachment: fixed;
-    color: #0f172a;
-    -webkit-font-smoothing: antialiased;
-    min-height: 100%;
-  }
-  .quick-repeat-section { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-  .quick-repeat-section > strong { color: #334155; font-size: 11px; font-weight: 900; }
-  .quick-repeat-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; min-width: 0; }
-  .quick-repeat-list button { display: flex; min-width: 0; min-height: 40px; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 7px; border: 1px solid rgba(255,255,255,.94); border-radius: 13px; background: linear-gradient(145deg,rgba(255,255,255,.76),rgba(219,234,254,.48)); color: #334155; font-size: 10px; font-weight: 800; box-shadow: inset 0 1px 0 rgba(255,255,255,.92), 0 5px 12px rgba(15,23,42,.05); cursor: pointer; }
-  .quick-repeat-list button .quick-repeat-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .quick-repeat-list button b { flex: 0 0 auto; color: #0f172a; font-size: 10px; font-variant-numeric: tabular-nums; }
-  .quick-repeat-list button.selected { border-color: #60a5fa; background: linear-gradient(145deg,rgba(219,234,254,.96),rgba(237,233,254,.9)); box-shadow: 0 0 0 2px rgba(37,99,235,.14), inset 0 1px 0 #fff; }
-  .quick-repeat-list button:disabled { opacity: .6; cursor: wait; }
-  .quick-repeat-type { display: inline-grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; border-radius: 50%; font-size: 12px; font-weight: 1000; line-height: 1; }
-  .quick-repeat-type-income { background: rgba(16,185,129,.16); color: #047857; }
-  .quick-repeat-type-expense { background: rgba(239,68,68,.14); color: #b91c1c; }
-  .quick-repeat-type-pending { background: rgba(245,158,11,.18); color: #b45309; font-size: 10px; }
-  .statement-export-panel { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
-  .statement-export-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .statement-export-title { display: flex; align-items: center; gap: 8px; color: #0f172a; font-size: 15px; font-weight: 900; }
-  .statement-export-title svg { color: #2563eb; }
-  .statement-scope-toggle { display: flex; gap: 3px; padding: 3px; border: 1px solid rgba(255,255,255,.94); border-radius: 999px; background: rgba(226,232,240,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.88); }
-  .statement-scope-toggle button { min-height: 36px; padding: 7px 12px; border: 0; border-radius: 999px; background: transparent; color: #475569; font-size: 11px; font-weight: 800; cursor: pointer; }
-  .statement-scope-toggle button[aria-pressed="true"] { background: linear-gradient(145deg,#2563eb,#4f46e5); color: #fff; box-shadow: 0 5px 14px rgba(37,99,235,.25), inset 0 1px 0 rgba(255,255,255,.45); }
-  .statement-save-button { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; gap: 8px; border: 1px solid rgba(255,255,255,.74); border-radius: 15px; background: linear-gradient(145deg,#2563eb,#4f46e5); color: #fff; font-size: 14px; font-weight: 900; cursor: pointer; box-shadow: 0 9px 22px rgba(37,99,235,.25), inset 0 1.5px 0 rgba(255,255,255,.52); }
-  .statement-save-button:disabled { opacity: .62; cursor: wait; }
-  button {
-    transition: transform 0.24s cubic-bezier(.22,1,.36,1), opacity 0.18s ease, background-color 0.24s ease, box-shadow 0.24s ease;
-    -webkit-tap-highlight-color: transparent;
-  }
-  button:active:not(:disabled) { transform: scale(0.97); }
-  input, select { font-size: 16px; }
-  input[type="date"] {
-    min-height: 48px;
-    color: #0f172a;
-    background-color: rgba(255, 255, 255, 0.88);
-    -webkit-appearance: none;
-  }
-
-  /* LIQUID AMBIENT BACKGROUND ORBS */
-  .liquid-bg {
-    position: fixed;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-    z-index: 0;
-  }
-  .orb {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(74px);
-    opacity: 0.56;
-    animation: orb-drift 15s ease-in-out infinite alternate;
-  }
-  .orb-1 { width: 360px; height: 360px; background: #60a5fa; top: -110px; left: -100px; }
-  .orb-2 { width: 340px; height: 340px; background: #a78bfa; top: 34%; right: -120px; animation-delay: -5s; }
-  .orb-3 { width: 320px; height: 320px; background: #34d399; bottom: -110px; left: 18%; animation-delay: -9s; }
-  .orb-4 { width: 280px; height: 280px; background: #fbbf24; top: 54%; left: 45%; animation-delay: -12s; }
-  @keyframes orb-drift {
-    0% { transform: translate(0px, 0px) scale(1); }
-    50% { transform: translate(32px, -24px) scale(1.1); }
-    100% { transform: translate(-22px, 28px) scale(0.95); }
-  }
-
-  .app-shell {
-    min-height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    overflow-x: hidden;
-  }
-
-  /* LOGIN TWO-COLUMN LAYOUT (SIDE GUIDE BANNER + AUTH CARD) */
-  .auth-layout {
-    position: relative;
-    z-index: 2;
-    width: 100%;
-    max-width: 960px;
-    display: grid;
-    grid-template-columns: 1fr 430px;
-    gap: 28px;
-    align-items: center;
-  }
-  .auth-guide-card {
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(26px) saturate(180%);
-    -webkit-backdrop-filter: blur(26px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 26px;
-    padding: 28px 24px;
-    color: #f8fafc;
-    box-shadow: 0 24px 55px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  }
-  .auth-guide-mobile-toggle { display: none; }
-  .auth-guide-items { display: flex; flex-direction: column; gap: 12px; }
-
-  /* PURE LIQUID GLASS NAV BAR */
-  .nav-bar {
-    width: min(96%, 1440px);
-    margin: 8px auto 0;
-    background: rgba(255, 255, 255, 0.68);
-    backdrop-filter: blur(32px) saturate(210%);
-    -webkit-backdrop-filter: blur(32px) saturate(210%);
-    color: #0f172a;
-    padding: 10px 18px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    position: sticky;
-    top: 8px;
-    z-index: 1000;
-    border: 1.5px solid rgba(255, 255, 255, 0.94);
-    border-radius: 999px;
-    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08), inset 0 1.5px 0 rgba(255, 255, 255, 1);
-    gap: 8px;
-  }
-  .desktop-tabs {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    background: rgba(255, 255, 255, 0.54);
-    padding: 4px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.92);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  }
-  .desktop-tab-btn {
-    border: none;
-    background: transparent;
-    color: #475569;
-    padding: 8px 14px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .desktop-tab-btn:hover { color: #0f172a; background: rgba(219, 234, 254, 0.62); }
-  .desktop-tab-btn.active {
-    background: linear-gradient(135deg, #3b82f6, #6366f1);
-    color: #ffffff;
-    box-shadow: 0 5px 15px rgba(37, 99, 235, 0.28);
-  }
-
-  /* FLOATING LIQUID GLASS MOBILE BOTTOM DOCK */
-  .mobile-bottom-nav {
-    display: none;
-    position: fixed;
-    bottom: 10px;
-    left: 10px;
-    right: 10px;
-    background: rgba(255, 255, 255, 0.66);
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
-    border: 1.5px solid rgba(255, 255, 255, 0.94);
-    border-radius: 999px;
-    padding: 6px;
-    z-index: 1000;
-    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.2), inset 0 1.5px 0 rgba(255, 255, 255, .98), inset 0 -1px 0 rgba(255,255,255,.42);
-    justify-content: space-around;
-    align-items: center;
-  }
-  .mobile-nav-btn {
-    flex: 1;
-    border: none;
-    background: transparent;
-    color: #475569;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding: 7px 4px;
-    border-radius: 17px;
-    cursor: pointer;
-    font-size: 11px;
-    font-weight: 800;
-    min-height: 48px;
-  }
-  .mobile-nav-btn.active {
-    color: #ffffff;
-    background: linear-gradient(145deg, rgba(59,130,246,.98), rgba(79,70,229,.96));
-    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.38), inset 0 1.5px 0 rgba(255,255,255,.48);
-  }
-
-  .container {
-    max-width: 1180px;
-    width: 100%;
-    margin: 0 auto;
-    padding: 18px 16px;
-    position: relative;
-    z-index: 2;
-    flex: 1;
-  }
-
-  /* BALANCED 2-COLUMN CURRENCY VAULT ON LAPTOP, STACKED ON MOBILE */
-  .vault-grid {
-    display: grid;
-    grid-template-columns: minmax(230px, 34%) 1fr;
-    gap: 20px;
-    align-items: center;
-  }
-  .vault-tray {
-    background: linear-gradient(145deg, rgba(255,255,255,.62), rgba(255,255,255,.36));
-    border: 1px solid rgba(255, 255, 255, 0.88);
-    border-radius: 18px;
-    padding: 16px;
-    min-width: 0;
-    overflow: hidden;
-  }
-  .currency-vault {
-    overflow: visible;
-    border-top: 1px solid rgba(255,255,255,0.98);
-  }
-  .vault-heading-row, .vault-controls, .vault-exact-sync {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .vault-heading-row { justify-content: space-between; margin-bottom: 8px; }
-  .vault-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border-radius: 999px;
-    padding: 5px 10px;
-    background: rgba(219,234,254,.88);
-    color: #1e40af;
-    font-size: 11px;
-    font-weight: 900;
-  }
-  .vault-label { color: #64748b; font-size: 11px; font-weight: 900; letter-spacing: .55px; }
-  .vault-balance {
-    margin: 3px 0 0;
-    color: #0f172a;
-    font-size: clamp(1.8rem, 5vw, 2.4rem);
-    font-weight: 950;
-    letter-spacing: -.8px;
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-  .vault-words {
-    min-height: 22px;
-    margin: 4px 0 12px;
-    color: #334155;
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  .vault-tray {
-    background: linear-gradient(145deg, rgba(255,255,255,.68), rgba(226,232,240,.42));
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.96), 0 8px 18px rgba(15,23,42,.06);
-  }
-  .denomination-album {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 18px 16px;
-    min-height: 96px;
-    padding: 12px 12px 14px;
-    perspective: 700px;
-  }
-  .denomination-item {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: space-between;
-    flex: 0 1 98px;
-    height: 54px;
-    padding: 5px 8px;
-    overflow: visible;
-    border: 1.5px solid rgba(255,255,255,.85);
-    background: var(--note-color);
-    color: #fff;
-    text-shadow: 0 1px 2px rgba(15,23,42,.45);
-    box-shadow: 0 8px 16px rgba(15,23,42,.2), inset 0 1.5px 0 rgba(255,255,255,.58);
-    border-radius: 9px;
-    cursor: pointer;
-    transform: translateY(calc(var(--deck-index) * 1px)) rotate(calc((var(--deck-index) - 3) * .6deg));
-    transition: transform .24s cubic-bezier(.2,.8,.2,1), box-shadow .24s ease, z-index .24s;
-  }
-  .denomination-item + .denomination-item, .denomination-item.denomination-coin { margin-left: 0; }
-  .denomination-item:hover, .denomination-item.selected {
-    z-index: 3;
-    transform: translateY(-9px) rotateY(-7deg) scale(1.08);
-    box-shadow: 0 15px 26px rgba(15,23,42,.26), inset 0 1.5px 0 rgba(255,255,255,.68);
-  }
-  .denomination-note::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 62%;
-    width: 3px;
-    background: repeating-linear-gradient(to bottom, rgba(255,255,255,.72) 0 4px, transparent 4px 8px);
-    pointer-events: none;
-  }
-  .denomination-coin {
-    flex: 0 0 48px;
-    height: 48px;
-    align-items: center;
-    border-radius: 50%;
-    border: 3px double rgba(255,255,255,.72);
-    color: #422006;
-    text-shadow: none;
-  }
-  .note-rbi { font-size: 7px; font-weight: 900; letter-spacing: .5px; }
-  .denomination-item strong { font-size: 13px; font-weight: 950; }
-  .denomination-count {
-    position: absolute;
-    top: -9px;
-    right: -9px;
-    z-index: 4;
-    border: 2px solid white;
-    border-radius: 999px;
-    padding: 1px 4px;
-    background: #0f172a;
-    color: #fde047;
-    font-size: 10px;
-    font-weight: 900;
-    text-shadow: none;
-  }
-  .denomination-coin .denomination-count { top: -9px; right: -9px; padding: 0 3px; border-width: 1px; font-size: 8px; }
-  .vault-subtotal {
-    min-height: 32px;
-    width: fit-content;
-    max-width: 100%;
-    margin: 0 auto 9px;
-    padding: 6px 12px;
-    border: 1px solid rgba(255,255,255,.96);
-    border-radius: 999px;
-    background: linear-gradient(135deg, rgba(255,255,255,.88), rgba(219,234,254,.78));
-    color: #0f172a;
-    font-size: 13px;
-    font-weight: 900;
-    text-align: center;
-    overflow-wrap: anywhere;
-    box-shadow: 0 6px 18px rgba(37,99,235,.16), inset 0 1px 0 rgba(255,255,255,.98);
-  }
-  .vault-subtotal.active { background: linear-gradient(135deg,rgba(254,243,199,.96),rgba(255,255,255,.9)); box-shadow: 0 7px 20px rgba(245,158,11,.24), inset 0 1px 0 rgba(255,255,255,.98); }
-  .vault-exact-sync { gap: 6px; color: #475569; font-size: 11px; }
-  .vault-exact-sync span {
-    padding: 3px 7px;
-    border: 1px solid rgba(148,163,184,.35);
-    border-radius: 999px;
-    background: rgba(255,255,255,.82);
-    color: #0f172a;
-  }
-  .vault-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    min-height: 78px;
-    color: #475569;
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.5;
-    text-align: center;
-    overflow-wrap: anywhere;
-  }
-  .quick-add-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  .entry-step { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
-  .entry-step-heading { display: flex; align-items: center; gap: 8px; color: #0f172a; font-size: 13px; }
-  .entry-step-heading > span {
-    display: inline-grid;
-    width: 23px;
-    height: 23px;
-    place-items: center;
-    border-radius: 50%;
-    background: #dbeafe;
-    color: #1d4ed8;
-    font-size: 12px;
-    font-weight: 900;
-  }
-  .entry-type-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .entry-type-button {
-    min-height: 49px;
-    border: 1px solid rgba(255,255,255,.82);
-    border-radius: 13px;
-    background: rgba(255,255,255,.58);
-    color: #334155;
-    font-size: 13px;
-    font-weight: 900;
-    cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.96), 0 5px 14px rgba(15,23,42,.06);
-    opacity: 1;
-  }
-  .entry-type-button.active {
-    border-color: rgba(255,255,255,.86);
-    background: var(--type-bg);
-    color: #fff;
-    box-shadow: 0 8px 18px rgba(15,23,42,.14), inset 0 1.5px 0 rgba(255,255,255,.48);
-    transform: translateY(-1px);
-  }
-  .pending-name-field { display: flex; flex-direction: column; gap: 6px; color: #475569; font-size: 11px; font-weight: 800; }
-  .pending-name-field .input-field { min-height: 44px; border-radius: 14px; }
-  .entry-card-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
-  .entry-card-header h3 { flex: 1 1 170px; }
-  .amount-entry {
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-height: 68px;
-    gap: 10px;
-    padding: 0 10px 0 16px;
-    border: 1.5px solid #bfdbfe;
-    border-radius: 18px;
-    background: linear-gradient(145deg,rgba(255,255,255,.78),rgba(239,246,255,.58));
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.98), 0 7px 16px rgba(37,99,235,.08);
-    color: #1d4ed8;
-    font-size: 30px;
-    font-weight: 900;
-  }
-  .amount-entry input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #0f172a; font-size: 32px; font-weight: 900; font-variant-numeric: tabular-nums; }
-  .amount-entry input::-webkit-inner-spin-button, .amount-entry input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
-  .amount-entry input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
-  .amount-entry-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; }
-  .amount-entry-action { display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 1px solid rgba(148,163,184,.24); border-radius: 50%; background: rgba(255,255,255,.76); color: #475569; cursor: pointer; }
-  .amount-entry-action.listening { background: #fee2e2; color: #b91c1c; }
-  .amount-entry-action:disabled { opacity: .7; }
-  .amount-words-preview { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; margin-top: -3px; color: #334155; font-size: 11px; line-height: 1.45; }
-  .amount-words-preview span { color: #64748b; font-weight: 700; }
-  .amount-words-preview strong { font-weight: 800; overflow-wrap: anywhere; }
-  .quick-amounts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-  .quick-amounts button {
-    min-height: 38px;
-    border: 1px solid #bfdbfe;
-    border-radius: 12px;
-    background: rgba(255,255,255,.62);
-    color: #1d4ed8;
-    font-size: 11px;
-    font-weight: 900;
-    cursor: pointer;
-  }
-  .category-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-  .category-tile {
-    display: flex;
-    min-width: 0;
-    min-height: 64px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding: 5px;
-    border: 1px solid rgba(148,163,184,.3);
-    border-radius: 13px;
-    background: rgba(255,255,255,.8);
-    color: #334155;
-    font-size: 11px;
-    font-weight: 800;
-    cursor: pointer;
-    overflow-wrap: anywhere;
-    transition: transform .2s cubic-bezier(.2,.8,.2,1), background .2s, box-shadow .2s;
-  }
-  .category-tile > span:first-child { font-size: 20px; line-height: 1; }
-  .category-tile.selected, .category-tile:hover { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; box-shadow: 0 5px 12px rgba(37,99,235,.12); transform: translateY(-2px); }
-  .quick-add-hint { margin: -2px 0 0; color: #64748b; font-size: 11px; font-weight: 700; text-align: center; }
-  .quick-details-toggle {
-    min-height: 40px;
-    border: 1px solid rgba(148,163,184,.3);
-    border-radius: 11px;
-    background: rgba(241,245,249,.8);
-    color: #334155;
-    font-size: 12px;
-    font-weight: 800;
-    cursor: pointer;
-  }
-  .quick-details { display: grid; gap: 10px; }
-  .quick-details label { display: flex; flex-direction: column; gap: 5px; color: #475569; font-size: 11px; font-weight: 800; }
-  .quick-details label > span { display: flex; align-items: center; gap: 5px; }
-  .quick-details .input-field { min-height: 42px; padding: 9px 11px; }
-  .quick-save-button {
-    min-height: 48px;
-    border: 0;
-    border-radius: 13px;
-    background: linear-gradient(145deg,rgba(96,165,250,.98),rgba(67,56,202,.98));
-    color: white;
-    font-size: 14px;
-    font-weight: 900;
-    cursor: pointer;
-  }
-  .quick-save-button:disabled { opacity: .6; cursor: wait; }
-  .quick-cancel-button { min-height: 42px; border: 0; border-radius: 11px; background: #e2e8f0; color: #334155; font-weight: 800; cursor: pointer; }
-  .quick-add-message { padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 800; }
-  .quick-add-error { background: #fef2f2; color: #991b1b; }
-  .quick-add-success { background: #f0fdf4; color: #065f46; }
-  .quick-sheet-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 12000;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    padding: 0;
-    background: rgba(15,23,42,.58);
-    backdrop-filter: blur(7px);
-    -webkit-backdrop-filter: blur(7px);
-  }
-  .quick-sheet {
-    width: min(100%, 560px);
-    max-height: min(94dvh, 900px);
-    padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border: 1px solid rgba(255,255,255,.9);
-    border-bottom: 0;
-    border-radius: 26px 26px 0 0;
-    background: linear-gradient(145deg,rgba(255,255,255,.82),rgba(237,244,255,.68));
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
-    box-shadow: 0 -20px 58px rgba(15,23,42,.3), inset 0 1.5px 0 rgba(255,255,255,.98), inset 1px 0 0 rgba(255,255,255,.6);
-    animation: sheet-rise .38s cubic-bezier(.22,1,.36,1);
-  }
-  @keyframes sheet-rise { from { transform: translateY(32px); opacity: .62; } to { transform: translateY(0); opacity: 1; } }
-  .quick-sheet-handle { width: 42px; height: 4px; margin: 0 auto 10px; border-radius: 999px; background: #cbd5e1; }
-  .quick-sheet-header { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 12px; }
-  .quick-sheet-header h2 { flex: 1 1 125px; min-width: 0; margin: 0; color: #0f172a; font-size: 18px; font-weight: 900; }
-  .quick-sheet-header > button { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border: 0; border-radius: 50%; background: #e2e8f0; color: #334155; cursor: pointer; }
-  .navbar-brand, .navbar-actions { display: flex; align-items: center; }
-  .navbar-brand { gap: 10px; flex-shrink: 0; cursor: pointer; }
-  .nav-security-coin {
-    display: inline-block;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    perspective: 800px;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  .nav-security-coin .coin-inner { width: 100%; height: 100%; }
-  .nav-security-coin .coin-front, .nav-security-coin .coin-back {
-    border: 2px solid #fef08a;
-    background: linear-gradient(135deg, #fde047, #f59e0b, #b45309);
-    box-shadow: inset 0 1px 2px rgba(255,255,255,.9), 0 0 0 1px rgba(180,83,9,.45), 0 3px 8px rgba(180,83,9,.38);
-    color: #fff;
-    text-shadow: 0 1px 2px rgba(120,53,15,.55);
-  }
-  .nav-security-coin .coin-back { font-size: 6px; }
-  .navbar-actions { gap: 7px; }
-  .navbar-language-button, .navbar-add-button {
-    min-height: 36px;
-    border: 1px solid rgba(148,163,184,.32);
-    border-radius: 999px;
-    color: #0f172a;
-    font-size: 11px;
-    font-weight: 900;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .navbar-language-button { display: inline-flex; min-width: 58px; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; background: rgba(255,255,255,.66); color: #334155; }
-  .navbar-language-button .language-choice { opacity: .72; }
-  .navbar-language-button .language-choice.active { color: #2563eb; opacity: 1; }
-  .navbar-add-button { display: inline-flex; align-items: center; gap: 5px; padding: 0 12px; background: linear-gradient(135deg,#2563eb,#4f46e5); color:#fff; border-color:rgba(255,255,255,.84); }
-  .navbar-voice-button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; padding: 0 11px; border: 1px solid rgba(255,255,255,.96); border-radius: 999px; background: linear-gradient(145deg,rgba(255,255,255,.86),rgba(219,234,254,.62)); color: #1e3a8a; font-size: 11px; font-weight: 900; box-shadow: inset 0 1px 0 #fff,0 5px 12px rgba(37,99,235,.08); cursor: pointer; white-space: nowrap; }
-  .auth-guide-header { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; text-align: left; }
-  .auth-guide-header-content { min-width: 0; }
-  .auth-guide-header-toggle {
-    position: relative;
-    justify-content: flex-start;
-    padding: 0 24px 0 0;
-    min-height: 48px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-  }
-  .auth-guide-expand-indicator { display: flex; flex: 0 0 22px; align-items: center; justify-content: flex-start; color: #fde047; }
-  .login-otp-step { display: flex; flex-direction: column; gap: 10px; }
-  .history-item-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; flex-shrink: 0; }
-  .receipt-action-menu { display: flex; flex-basis: 100%; justify-content: flex-end; gap: 6px; }
-  .receipt-action-menu button { display: inline-flex; min-height: 34px; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid rgba(255,255,255,.96); border-radius: 10px; background: linear-gradient(145deg,rgba(255,255,255,.92),rgba(219,234,254,.72)); color: #1e3a8a; font-size: 10px; font-weight: 900; cursor: pointer; box-shadow: inset 0 1px 0 #fff, 0 4px 10px rgba(15,23,42,.06); }
-  .receipt-action-menu button:disabled { opacity: .6; cursor: wait; }
-  .pending-settlement-actions { display: flex; flex-basis: 100%; justify-content: flex-end; gap: 6px; }
-  .pending-settlement-actions button { min-height: 32px; padding: 5px 8px; border: 1px solid #fcd34d; border-radius: 9px; background: #fff; color: #92400e; font-size: 10px; font-weight: 900; cursor: pointer; }
-  .mobile-nav-add { flex: 1; display: flex; justify-content: center; }
-  .mobile-nav-add button {
-    display: grid;
-    width: 48px;
-    height: 48px;
-    place-items: center;
-    margin-top: -19px;
-    border: 3px solid rgba(255,255,255,.96);
-    border-radius: 50%;
-    background: linear-gradient(135deg,#2563eb,#4f46e5);
-    color: white;
-    box-shadow: 0 10px 24px rgba(37,99,235,.42), inset 0 1.5px 0 rgba(255,255,255,.74), inset 0 -2px 0 rgba(30,64,175,.4);
-    cursor: pointer;
-  }
-  .mobile-nav-btn { min-width: 0; }
-  .mobile-nav-btn span { font-size: 10px; white-space: nowrap; }
-
-  .glass-card, .metric-card, .vault-tray, .history-item, .desktop-tabs,
-  .mobile-bottom-nav, .quick-sheet, .glass-chip, .pill-btn, .input-field {
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
-  }
-  .glass-card, .metric-card, .vault-tray, .history-item, .quick-sheet {
-    box-shadow: 0 16px 38px rgba(15,23,42,.1), inset 0 1.5px 0 rgba(255,255,255,.92), inset 0 -1px 0 rgba(255,255,255,.3);
-  }
-  .glass-card, .metric-card, .vault-tray, .history-item, .quick-sheet,
-  .glass-chip, .pill-btn, .quick-details-toggle {
-    border-color: rgba(255,255,255,.8);
-  }
-  .liquid-glass-panel {
-    background: rgba(255,255,255,.76) !important;
-    backdrop-filter: blur(30px) saturate(210%) !important;
-    -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
-    border: 1px solid rgba(255,255,255,.94) !important;
-    box-shadow: 0 28px 70px rgba(15,23,42,.28), inset 0 1.5px 0 rgba(255,255,255,.98) !important;
-  }
-  .entry-type-button, .quick-amounts button, .category-tile, .quick-details-toggle,
-  .quick-save-button, .quick-cancel-button, .navbar-language-button, .navbar-add-button,
-  .mobile-nav-btn, .mobile-nav-add button {
-    transition: transform .26s cubic-bezier(.22,1,.36,1), box-shadow .26s cubic-bezier(.22,1,.36,1), background .24s ease;
-  }
-  .entry-type-button:active:not(:disabled), .quick-amounts button:active:not(:disabled),
-  .category-tile:active:not(:disabled), .quick-details-toggle:active:not(:disabled),
-  .quick-save-button:active:not(:disabled), .mobile-nav-add button:active:not(:disabled) {
-    transform: scale(.96);
-  }
-  .denomination-item {
-    transition: transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s cubic-bezier(.22,1,.36,1), z-index .3s;
-  }
-  .auth-guide-header-toggle { padding-right: 28px; }
-
-  .dashboard-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-    margin-bottom: 18px;
-    position: relative;
-  }
-  .action-grid {
-    display: grid;
-    grid-template-columns: 41% 1fr;
-    gap: 20px;
-    align-items: start;
-  }
-  .charts-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
-  }
-
-  /* PURE LIQUID GLASS SURFACES */
-  .glass-card {
-    background: linear-gradient(145deg, rgba(255,255,255,.62), rgba(255,255,255,.36));
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
-    border-radius: 24px;
-    padding: 22px;
-    border: 1.5px solid rgba(255, 255, 255, 0.88);
-    box-shadow:
-      0 18px 40px rgba(15,23,42,.09),
-      inset 0 1.5px 1px rgba(255,255,255,.96),
-      inset 1px 0 0 rgba(255,255,255,.52),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.42);
-    transition: transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s cubic-bezier(.22,1,.36,1);
-    min-width: 0;
-  }
-  .metric-card {
-    text-align: center;
-    padding: 18px 12px;
-    border-radius: 22px;
-    background: linear-gradient(145deg, rgba(255,255,255,.62), rgba(255,255,255,.36));
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
-    border: 1.5px solid rgba(255, 255, 255, 0.92);
-    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.09), inset 0 1.5px 0 rgba(255, 255, 255, 0.98), inset 1px 0 0 rgba(255,255,255,.55);
-    transition: transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s cubic-bezier(.22,1,.36,1);
-    min-width: 0;
-  }
-  .metric-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 16px 32px rgba(15, 23, 42, 0.11);
-  }
-  .metric-title {
-    font-size: 0.75rem;
-    color: #334155;
-    font-weight: 800;
-    letter-spacing: 0.5px;
-    line-height: 1.4;
-  }
-  .metric-value {
-    font-size: 1.65rem;
-    font-weight: 900;
-    margin: 8px 0 0 0;
-    word-break: break-word;
-  }
-
-  .glass-chip {
-    background: rgba(255,255,255,.68);
-    backdrop-filter: blur(30px) saturate(210%);
-    -webkit-backdrop-filter: blur(30px) saturate(210%);
-    border: 1px solid rgba(255, 255, 255, 0.94);
-    border-radius: 12px;
-    color: #0f172a;
-    font-weight: 800;
-    font-size: 12.5px;
-    padding: 8px 12px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
-  }
-  .glass-chip:hover { background: rgba(255, 255, 255, 0.95); }
-
-  .input-field {
-    width: 100%;
-    padding: 13px 14px;
-    min-height: 48px;
-    border: 1.5px solid rgba(148, 163, 184, 0.42);
-    border-radius: 14px;
-    font-size: 16px;
-    outline: none;
-    background: rgba(255,255,255,.72);
-    color: #0f172a;
-    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
-  }
-  .input-field:focus {
-    border-color: #3b82f6;
-    background: #ffffff;
-    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.16);
-  }
-
-  .history-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    padding: 14px;
-    margin-bottom: 10px;
-    border-radius: 16px;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    transition: transform 0.16s ease, box-shadow 0.16s ease;
-    min-width: 0;
-  }
-  .history-item:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
-  }
-
-  .pill-btn {
-    border: 1.5px solid rgba(255, 255, 255, 0.88);
-    background: rgba(255, 255, 255, 0.68);
-    backdrop-filter: blur(10px);
-    color: #334155;
-    padding: 8px 14px;
-    min-height: 38px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .pill-btn.active {
-    background: linear-gradient(135deg, #0f172a, #1e293b);
-    color: #ffffff;
-    border-color: #0f172a;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
-  }
-
-  .marquee-container {
-    width: min(96%, 1440px);
-    margin: 8px auto 0;
-    background: linear-gradient(110deg, rgba(219,234,254,.78), rgba(255,255,255,.66) 52%, rgba(237,233,254,.74));
-    backdrop-filter: blur(26px) saturate(190%);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
-    color: #334155;
-    padding: 7px 12px;
-    overflow: hidden;
-    white-space: nowrap;
-    position: relative;
-    z-index: 2;
-    font-size: 12.5px;
-    border: 1px solid rgba(255,255,255,.94);
-    border-radius: 999px;
-    box-shadow: 0 6px 18px rgba(15,23,42,.06), inset 0 1px 0 rgba(255,255,255,.98);
-  }
-  .marquee-text {
-    display: inline-block;
-    animation: scrollLeft 32s linear infinite;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-  }
-  @keyframes scrollLeft {
-    0% { transform: translateX(100vw); }
-    100% { transform: translateX(-100%); }
-  }
-  @keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
-  .spin-icon { animation: spin 1s linear infinite; }
-
-  .brand-logo {
-    font-size: 2rem;
-    font-weight: 900;
-    letter-spacing: -1px;
-    margin: 0;
-    background: linear-gradient(45deg, #f59e0b, #fde047);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-
-  .scrollable-history::-webkit-scrollbar { width: 6px; }
-  .scrollable-history::-webkit-scrollbar-track { background: rgba(241, 245, 249, 0.6); border-radius: 10px; }
-  .scrollable-history::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
-
-  .insight-green { background: rgba(240, 253, 244, 0.86); border-left: 5px solid #10b981; color: #065f46; padding: 15px; border-radius: 15px; }
-  .insight-red { background: rgba(254, 242, 242, 0.86); border-left: 5px solid #ef4444; color: #991b1b; padding: 15px; border-radius: 15px; }
-  .insight-blue { background: rgba(239, 246, 255, 0.86); border-left: 5px solid #3b82f6; color: #1e40af; padding: 15px; border-radius: 15px; }
-  .insight-progress { display: grid; gap: 7px; margin-top: 12px; }
-  .insight-progress-labels { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; color: #475569; font-size: 10px; font-weight: 850; }
-  .insight-progress-track { display: flex; width: 100%; height: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,.96); border-radius: 999px; background: rgba(255,255,255,.65); box-shadow: inset 0 1px 2px rgba(15,23,42,.08); }
-  .insight-progress-spend { height: 100%; background: linear-gradient(90deg,#f87171,#dc2626); }
-  .insight-progress-save { height: 100%; background: linear-gradient(90deg,#34d399,#059669); }
-
-  @keyframes fade-up {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .fade-up { animation: fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
-
-  @keyframes toast-in {
-    from { opacity: 0; transform: translate(-50%, -14px); }
-    to { opacity: 1; transform: translate(-50%, 0); }
-  }
-  .toast-box {
-    position: fixed;
-    top: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 100000;
-    padding: 13px 18px;
-    border-radius: 14px;
-    font-size: 13.5px;
-    font-weight: 700;
-    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.3);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    max-width: 92vw;
-    animation: toast-in 0.25s ease-out;
-  }
-
-  /* 🇮🇳 AUTHENTIC INDIAN CURRENCY NOTES & COINS */
-  @keyframes note-float {
-    0%, 100% { transform: translateY(0px) rotate(var(--rot, 0deg)); }
-    50% { transform: translateY(-5px) rotate(calc(var(--rot, 0deg) + 1.5deg)); }
-  }
-  @keyframes note-shimmer {
-    0% { transform: translateX(-160%) skewX(-22deg); }
-    100% { transform: translateX(280%) skewX(-22deg); }
-  }
-  @keyframes coin-bob {
-    0%, 100% { transform: translateY(0px) scale(1); }
-    50% { transform: translateY(-4px) scale(1.04); }
-  }
-  @keyframes low-pulse {
-    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.32); }
-    50% { transform: scale(1.03); box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
-  }
-  .real-note {
-    position: relative;
-    width: 118px;
-    height: 56px;
-    border-radius: 9px;
-    padding: 5px 8px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    box-shadow: 0 7px 16px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-    animation: note-float 3.6s ease-in-out infinite;
-    flex-shrink: 0;
-    user-select: none;
-  }
-  .real-note::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 62%;
-    width: 3px;
-    background: repeating-linear-gradient(to bottom, rgba(255,255,255,0.72) 0px, rgba(255,255,255,0.72) 4px, transparent 4px, transparent 8px);
-    opacity: 0.72;
-  }
-  .real-note::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 36%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.36), transparent);
-    animation: note-shimmer 3.8s ease-in-out infinite;
-  }
-  .real-coin {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-weight: 900;
-    position: relative;
-    box-shadow: 0 6px 14px rgba(15, 23, 42, 0.2), inset 0 2px 3px rgba(255, 255, 255, 0.65);
-    animation: coin-bob 3s ease-in-out infinite;
-    flex-shrink: 0;
-    user-select: none;
-  }
-  .count-badge {
-    position: absolute;
-    top: -9px;
-    right: -9px;
-    background: #0f172a;
-    color: #fde047;
-    font-size: 10px;
-    font-weight: 900;
-    padding: 2px 7px;
-    border-radius: 999px;
-    border: 2px solid #ffffff;
-    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.28);
-    z-index: 25;
-  }
-  .low-wallet-badge { animation: low-pulse 2.2s ease-in-out infinite; }
-
-  /* 3D SPINNING COINS (NON-CLIPPING: VAULT ON DESKTOP, 2x2 CENTER ON MOBILE) */
-  @keyframes flip-coin-3d {
-    0% { transform: rotateY(0deg); }
-    100% { transform: rotateY(360deg); }
-  }
-  .coin-wrapper-mobile {
-    display: none;
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 44px;
-    height: 44px;
-    perspective: 1000px;
-    z-index: 10;
-  }
-  .coin-wrapper-desktop {
-    display: inline-block;
-    width: 36px;
-    height: 36px;
-    perspective: 800px;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  .coin-inner {
-    width: 100%;
-    height: 100%;
-    position: relative;
-    transform-style: preserve-3d;
-    animation: flip-coin-3d 8s linear infinite;
-    box-shadow: 0 6px 14px rgba(180, 83, 9, 0.35);
-    border-radius: 50%;
-  }
-  .coin-front, .coin-back {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    backface-visibility: hidden;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(135deg, #fde047 0%, #f59e0b 50%, #b45309 100%);
-    border: 2px solid #fef08a;
-    color: #fffbeb;
-    text-shadow: 1px 1px 2px rgba(180, 83, 9, 0.8);
-  }
-  .coin-front { font-size: 20px; font-weight: 900; }
-  .coin-back {
-    transform: rotateY(180deg);
-    font-size: 7px;
-    font-weight: bold;
-    text-align: center;
-    line-height: 1.1;
-    padding: 2px;
-  }
-
-  /* 3D GIANT COIN (LOADING / MAINTENANCE / OFFLINE) */
-  @keyframes flip-coin-3d-giant {
-    0% { transform: rotateY(0deg); }
-    100% { transform: rotateY(360deg); }
-  }
-  .loader-coin-wrapper { width: 168px; height: 168px; perspective: 1000px; margin: 0 auto; }
-  .loader-coin-inner {
-    width: 100%;
-    height: 100%;
-    position: relative;
-    transform-style: preserve-3d;
-    animation: flip-coin-3d-giant 6s linear infinite;
-    border-radius: 50%;
-    box-shadow: 0 15px 35px rgba(245, 158, 11, 0.45);
-  }
-  .loader-coin-front, .loader-coin-back {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    backface-visibility: hidden;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #fde047 0%, #f59e0b 50%, #b45309 100%);
-    border: 6px solid #fef08a;
-    color: #fffbeb;
-  }
-  .loader-coin-back {
-    transform: rotateY(180deg);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-shadow: 1px 2px 4px rgba(180, 83, 9, 0.8);
-    text-align: center;
-  }
-
-  /* FOOTER SHINE */
-  @keyframes premium-shine {
-    0% { background-position: -200% center; }
-    100% { background-position: 200% center; }
-  }
-  @keyframes float-sparkle {
-    0%, 100% { transform: translateY(0px) scale(0.8); opacity: 0.45; }
-    50% { transform: translateY(-4px) scale(1.2); opacity: 1; filter: drop-shadow(0 0 6px #fbbf24); }
-  }
-  @keyframes line-breathe {
-    0%, 100% { width: 32px; opacity: 0.35; }
-    50% { width: 64px; opacity: 0.85; box-shadow: 0 0 10px #3b82f6; }
-  }
-  .subhams-brand-text {
-    background: linear-gradient(90deg, #3b82f6, #a855f7, #ec4899, #3b82f6);
-    background-size: 200% auto;
-    color: transparent;
-    -webkit-background-clip: text;
-    background-clip: text;
-    animation: premium-shine 3.5s linear infinite;
-    font-weight: 900;
-    font-size: 14px;
-    letter-spacing: 2px;
-  }
-
-  /* BATTERY SAVER / MINIMAL MODE */
-  .no-anim .orb { display: none; }
-  .no-anim *, .no-anim *::before, .no-anim *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-  .no-anim .marquee-container { white-space: normal; text-align: center; }
-  .no-anim .marquee-text { transform: none !important; }
-
-  @media (max-width: 900px) {
-    .action-grid { grid-template-columns: 1fr; }
-    .charts-grid { grid-template-columns: 1fr; }
-    .dashboard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
-    .metric-value { font-size: 1.45rem; }
-    .vault-grid { grid-template-columns: 1fr; gap: 14px; }
-  }
-  @media (min-width: 769px) {
-    .desktop-quick-add .entry-card-header { margin-bottom: 9px; }
-    .desktop-quick-add .quick-add-form { gap: 9px; }
-    .desktop-quick-add .entry-step { gap: 6px; }
-    .desktop-quick-add .entry-type-button { min-height: 42px; }
-    .desktop-quick-add .amount-entry { min-height: 58px; }
-    .desktop-quick-add .quick-amounts button { min-height: 33px; }
-    .desktop-quick-add .category-tile { min-height: 53px; }
-    .desktop-quick-add .quick-details-toggle { min-height: 35px; }
-    .desktop-quick-add .quick-save-button { min-height: 42px; }
-  }
-  @media (max-width: 860px) {
-    .auth-layout { grid-template-columns: 1fr; max-width: 440px; gap: 16px; }
-    .auth-guide-card { order: 2; padding: 18px; }
-    .auth-guide-mobile-toggle { display: flex; }
-  }
-  @media (max-width: 768px) {
-    .desktop-tabs { display: none; }
-    .desktop-quick-add, .navbar-add-button, .admin-nav-button { display: none !important; }
-    .mobile-bottom-nav { display: flex; }
-    .app-shell { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
-    .nav-bar { padding: 10px 12px; }
-    .nav-bar { flex-wrap: nowrap; }
-    .navbar-actions { flex-shrink: 0; }
-    .navbar-voice-button { order: 1; }
-    .navbar-language-button { order: 2; }
-    .navbar-profile-button { order: 3; }
-    .container { padding: 14px 12px calc(22px + env(safe-area-inset-bottom)); }
-    .glass-card { padding: 16px; border-radius: 20px; }
-    .mobile-bottom-nav {
-      bottom: calc(8px + env(safe-area-inset-bottom));
-      left: max(8px, env(safe-area-inset-left));
-      right: max(8px, env(safe-area-inset-right));
-      padding: 5px 4px;
-      border-radius: 999px;
-    }
-    .mobile-nav-btn { padding: 6px 1px; min-height: 48px; }
-    .history-item { align-items: flex-start; flex-direction: column; }
-    .history-item-actions { width: 100%; justify-content: flex-start; }
-    .pending-settlement-actions { justify-content: flex-start; }
-    .quick-sheet-backdrop { align-items: flex-end; }
-    .quick-sheet { width: 100%; max-height: 94dvh; border-radius: 24px 24px 0 0; }
-    .navbar-voice-button { width: 34px; min-height: 34px; height: 34px; padding: 0; }
-    .navbar-voice-button span { display: none; }
-  }
-  @media (max-width: 480px) {
-    .real-note { width: 98px; height: 48px; padding: 4px 6px; }
-    .real-coin { width: 40px; height: 40px; }
-    .navbar-brand .brand-logo { font-size: 1.2rem !important; }
-    .navbar-brand .nav-security-coin { width: 32px; height: 32px; }
-    .navbar-brand .nav-security-coin .coin-front { font-size: 18px; }
-    .navbar-actions { gap: 5px; }
-    .navbar-language-button { min-width: 56px; min-height: 34px; padding: 0 6px; }
-    .navbar-add-button { display: none; }
-    .vault-tray { padding: 12px 10px; }
-    .denomination-album { gap: 18px 16px; padding: 12px 12px 14px; }
-    .denomination-item { flex-basis: 88px; }
-    .denomination-coin { flex-basis: 44px; height: 44px; }
-    .entry-type-button { min-height: 45px; font-size: 12px; }
-    .quick-sheet { padding-left: 14px; padding-right: 14px; }
-    .quick-sheet .quick-add-form { gap: 11px; }
-    .statement-export-panel { padding: 13px; }
-    .statement-export-heading { align-items: stretch; flex-direction: column; }
-    .statement-scope-toggle { width: 100%; }
-    .statement-scope-toggle button { flex: 1; padding-left: 7px; padding-right: 7px; }
-  }
-  @media (max-width: 390px) {
-    .navbar-brand { gap: 10px; }
-    .navbar-actions { gap: 4px; }
-    .mobile-nav-btn span { font-size: 9px; }
-    .mobile-nav-add button { width: 44px; height: 44px; }
-    .history-item { padding: 11px; }
-  }
-  @media (max-width: 360px) {
-    .nav-bar { padding-left: 9px; padding-right: 9px; }
-    .mobile-bottom-nav { left: 6px; right: 6px; }
-    .container { padding-left: 9px; padding-right: 9px; }
-    .glass-card { padding: 13px; }
-    .category-tile { font-size: 10px; }
-  }
-  @media (max-height: 680px) and (max-width: 768px) {
-    .quick-sheet { max-height: 94dvh; padding-top: 7px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-    .quick-sheet .quick-add-form { gap: 9px; }
-    .quick-sheet .entry-step { gap: 7px; }
-  }
-`;
 
 // =====================================================================
 // 🇮🇳 REAL INDIAN CURRENCY DENOMINATION ENGINE (EXACT BALANCE SYNC)
-// =====================================================================
-const INDIAN_NOTES_CATALOG = [
-  { value: 500, label: "₹500", bg: "linear-gradient(135deg, #64748b 0%, #52525b 58%, #3f6212 100%)", border: "#d6d3d1", text: "#ffffff", motif: "Red Fort" },
-  { value: 200, label: "₹200", bg: "linear-gradient(135deg, #fb923c 0%, #ea580c 60%, #c2410c 100%)", border: "#fed7aa", text: "#ffffff", motif: "Sanchi" },
-  { value: 100, label: "₹100", bg: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 60%, #5b21b6 100%)", border: "#e9d5ff", text: "#ffffff", motif: "Rani Ki Vav" },
-  { value: 50,  label: "₹50",  bg: "linear-gradient(135deg, #22d3ee 0%, #0891b2 60%, #0e7490 100%)", border: "#cffafe", text: "#ffffff", motif: "Hampi" },
-  { value: 20,  label: "₹20",  bg: "linear-gradient(135deg, #a3e635 0%, #65a30d 62%, #4d7c0f 100%)", border: "#ecfccb", text: "#ffffff", motif: "Ellora" },
-  { value: 10,  label: "₹10",  bg: "linear-gradient(135deg, #b45309 0%, #92400e 60%, #78350f 100%)", border: "#fde68a", text: "#ffffff", motif: "Konark" },
-];
-
-const INDIAN_COINS_CATALOG = [
-  { value: 5, label: "₹5", bg: "radial-gradient(circle at 30% 30%, #fef08a 0%, #eab308 55%, #a16207 100%)", border: "#fde047", text: "#422006" },
-  { value: 2, label: "₹2", bg: "radial-gradient(circle at 30% 30%, #f8fafc 0%, #cbd5e1 55%, #64748b 100%)", border: "#e2e8f0", text: "#0f172a" },
-  { value: 1, label: "₹1", bg: "radial-gradient(circle at 30% 30%, #ffffff 0%, #94a3b8 60%, #475569 100%)", border: "#cbd5e1", text: "#0f172a" },
-];
-
-const calculateCurrencyBreakdown = (rawAmount) => {
-  let rem = Math.floor(Math.max(0, Number(rawAmount) || 0));
-  const notes = [];
-  const coins = [];
-
-  for (const n of INDIAN_NOTES_CATALOG) {
-    if (rem >= n.value) {
-      const count = Math.floor(rem / n.value);
-      rem -= count * n.value;
-      notes.push({ ...n, count });
-    }
-  }
-  for (const c of INDIAN_COINS_CATALOG) {
-    if (rem >= c.value) {
-      const count = Math.floor(rem / c.value);
-      rem -= count * c.value;
-      coins.push({ ...c, count });
-    }
-  }
-  return { notes, coins };
-};
-
-const IndianCurrencyVisualizer = ({
-  balance,
-  hideBalance,
-  animationsEnabled,
-  onTogglePrivacy,
-  onToggleAnimations,
-  onOpenSecurityProtocols,
-}) => {
-  const numBalance = Number(balance) || 0;
-  const { notes, coins } = calculateCurrencyBreakdown(numBalance);
-
-  const badge =
-    numBalance < 0
-      ? { en: "Deficit Alert", te: "ఖర్చు ఎక్కువ", color: "#dc2626", bg: "rgba(254, 226, 226, 0.92)" }
-      : numBalance === 0
-      ? { en: "Zero Balance", te: "నిల్వ ₹0", color: "#64748b", bg: "rgba(241, 245, 249, 0.92)" }
-      : numBalance < 500
-      ? { en: "Starter Cash", te: "ప్రాథమిక నిల్వ", color: "#4f46e5", bg: "rgba(224, 231, 255, 0.92)" }
-      : numBalance < 5000
-      ? { en: "Steady Savings", te: "మంచి పొదుపు", color: "#047857", bg: "rgba(209, 250, 229, 0.92)" }
-      : numBalance < 25000
-      ? { en: "Strong Reserve", te: "బలమైన నిల్వ", color: "#0369a1", bg: "rgba(224, 242, 254, 0.92)" }
-      : { en: "Wealth Vault", te: "సంపద నిధి ✨", color: "#b45309", bg: "rgba(254, 243, 199, 0.95)" };
-
-  return (
-    <div
-      className="glass-card"
-      style={{
-        marginBottom: "18px",
-        padding: "18px 20px",
-        background:
-          numBalance < 0
-            ? "linear-gradient(145deg, rgba(254, 242, 242, 0.82), rgba(255, 255, 255, 0.58))"
-            : numBalance >= 25000
-            ? "linear-gradient(145deg, rgba(255, 251, 235, 0.84), rgba(236, 253, 245, 0.64))"
-            : "linear-gradient(145deg, rgba(255, 255, 255, 0.8), rgba(239, 246, 255, 0.56))",
-      }}
-    >
-      <div className="vault-grid">
-        {/* LEFT COLUMN: BALANCE + CONTROLS */}
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: badge.bg, color: badge.color, padding: "4px 10px", borderRadius: "999px", fontSize: "11px", fontWeight: "800" }}>
-              {numBalance >= 5000 ? <Sparkles size={13} /> : <Wallet size={13} />}
-              <span>{badge.en} • {badge.te}</span>
-            </div>
-
-            {/* DESKTOP NON-CLIPPING 3D SPINNING COIN */}
-            <div
-              className="coin-wrapper-desktop"
-              title="Subhams Security Protocols"
-              onClick={onOpenSecurityProtocols}
-            >
-              <div className="coin-inner">
-                <div className="coin-front">₹</div>
-                <div className="coin-back">PMMS</div>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ fontSize: "11.5px", fontWeight: "800", color: "#64748b", letterSpacing: "0.5px" }}>
-            LIVE INDIAN CURRENCY VAULT / మీ నిల్వ నగదు
-          </div>
-          <div style={{ fontSize: "clamp(1.85rem, 5vw, 2.35rem)", fontWeight: "900", color: numBalance >= 0 ? "#0f172a" : "#dc2626", letterSpacing: "-0.8px", margin: "2px 0 12px 0" }}>
-            {hideBalance
-              ? "₹ ••••••"
-              : numBalance < 0
-              ? `-₹${Math.abs(numBalance).toLocaleString("en-IN")}`
-              : `₹${numBalance.toLocaleString("en-IN")}`}
-          </div>
-
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <button type="button" className="glass-chip" onClick={onTogglePrivacy} title="Hide or show balances">
-              {hideBalance ? <EyeOff size={15} color="#dc2626" /> : <Eye size={15} color="#2563eb" />}
-              <span>{hideBalance ? "Hidden" : "Visible"}</span>
-            </button>
-            <button type="button" className="glass-chip" onClick={onToggleAnimations} title="Toggle animations">
-              {animationsEnabled ? <Zap size={15} color="#f59e0b" /> : <ZapOff size={15} color="#64748b" />}
-              <span>{animationsEnabled ? "Anim ON" : "Anim OFF"}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* RIGHT COLUMN: REAL NOTES & COINS FROSTED TRAY */}
-        <div className="vault-tray">
-          {hideBalance ? (
-            <div style={{ padding: "14px", borderRadius: "13px", background: "rgba(241, 245, 249, 0.85)", color: "#475569", fontSize: "13px", fontWeight: "700", textAlign: "center" }}>
-              🔒 Privacy Mode is ON — Tap <b>Hidden</b> to reveal your live notes &amp; coins.
-            </div>
-          ) : numBalance <= 0 ? (
-            <div
-              className="low-wallet-badge"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                padding: "12px 15px",
-                borderRadius: "14px",
-                background: "rgba(254, 226, 226, 0.9)",
-                border: "1px dashed #ef4444",
-                color: "#991b1b",
-                fontWeight: "800",
-                fontSize: "13px",
-              }}
-            >
-              <Wallet size={20} color="#dc2626" style={{ flexShrink: 0 }} />
-              <span>
-                {numBalance < 0
-                  ? "Expenses exceed income — add income to restore positive notes."
-                  : "Add income to watch real Indian Rupee notes & coins appear live!"}
-              </span>
-            </div>
-          ) : (
-            <>
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "18px 16px", padding: "8px 4px 6px 2px" }}>
-                {notes.map((n, idx) => {
-                  const visualStack = Math.min(n.count, 3);
-                  return (
-                    <div
-                      key={n.value}
-                      style={{
-                        position: "relative",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        paddingTop: `${(visualStack - 1) * 4}px`,
-                        paddingRight: `${(visualStack - 1) * 4}px`,
-                      }}
-                    >
-                      {n.count > 1 && <span className="count-badge">×{n.count}</span>}
-                      {Array.from({ length: visualStack }).map((_, layer) => {
-                        const isTop = layer === visualStack - 1;
-                        const offset = layer * 4;
-                        return (
-                          <div
-                            key={layer}
-                            className="real-note"
-                            style={{
-                              position: layer === 0 ? "relative" : "absolute",
-                              top: layer === 0 ? 0 : `${(visualStack - 1 - layer) * 4}px`,
-                              left: layer === 0 ? 0 : `${offset}px`,
-                              zIndex: layer + 1,
-                              background: n.bg,
-                              border: `1.5px solid ${n.border}`,
-                              color: n.text,
-                              opacity: isTop ? 1 : 0.88,
-                              "--rot": `${(idx % 2 === 0 ? -1 : 1) * 1.2}deg`,
-                              animationDelay: `${idx * 0.25}s`,
-                            }}
-                          >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "10px", fontWeight: "900", paddingRight: n.count > 1 ? "16px" : "0px" }}>
-                              <span>{n.label}</span>
-                              <span style={{ fontSize: "7px", letterSpacing: "0.4px", opacity: 0.88 }}>RBI</span>
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-                              <span style={{ fontSize: "16px", fontWeight: "900", lineHeight: 1 }}>₹</span>
-                              <span style={{ fontSize: "7.5px", opacity: 0.85, fontWeight: "700" }}>{n.motif}</span>
-                              <span style={{ fontSize: "10.5px", fontWeight: "900" }}>{n.label}</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-
-                {coins.map((c, idx) => (
-                  <div key={c.value} style={{ position: "relative", display: "inline-flex" }}>
-                    {c.count > 1 && <span className="count-badge">×{c.count}</span>}
-                    <div
-                      className="real-coin"
-                      style={{
-                        background: c.bg,
-                        border: `2.5px dashed ${c.border}`,
-                        color: c.text,
-                        animationDelay: `${(idx + 1) * 0.3}s`,
-                      }}
-                    >
-                      <span style={{ fontSize: "13px", lineHeight: 1 }}>{c.label}</span>
-                      <span style={{ fontSize: "7px", opacity: 0.78, marginTop: "2px" }}>COIN</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ marginTop: "10px", display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center", fontSize: "11.5px", fontWeight: "700", color: "#475569" }}>
-                <span style={{ color: "#0f172a" }}>Exact Sync:</span>
-                {[...notes, ...coins].map((item) => (
-                  <span
-                    key={`${item.label}-${item.value}`}
-                    style={{
-                      background: "rgba(255, 255, 255, 0.88)",
-                      border: "1px solid rgba(148, 163, 184, 0.35)",
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      color: "#0f172a",
-                    }}
-                  >
-                    {item.count} × {item.label}
-                  </span>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-void IndianCurrencyVisualizer;
-
-// =====================================================================
-// 🪙 OVERLAY SCREENS
 // =====================================================================
 const GiantSpinningCoin = ({ frontTitle1, frontTitle2, frontSubtitle, backIcon, backSubtitle, iconColor = "#fffbeb" }) => (
   <div className="loader-coin-wrapper" style={{ marginBottom: "24px", marginTop: "10px" }}>
@@ -1609,7 +192,7 @@ const MaintenanceScreen = () => {
 
   return (
     <div style={smStyles.container}>
-      <style>{globalStyles}</style>
+
       <div style={smStyles.card}>
         <GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="MAINTENANCE" backIcon="🔒" backSubtitle="Upgrading" />
         <h1 style={smStyles.brandTitle}>SYSTEM <span style={{ color: "#f59e0b" }}>UPGRADE</span></h1>
@@ -1634,7 +217,7 @@ const MaintenanceScreen = () => {
 
 const ServerOfflineScreen = ({ onRetry }) => (
   <div style={smStyles.container}>
-    <style>{globalStyles}</style>
+
     <div style={smStyles.card}>
       <GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="OFFLINE" backIcon="⚠️" backSubtitle="Server Lost" iconColor="#fca5a5" />
       <h1 style={{ color: "white", marginBottom: "10px", fontSize: "28px", marginTop: "6px" }}>
@@ -1704,9 +287,6 @@ const AppLockScreen = ({ onUnlock }) => (
 // =====================================================================
 // 🔧 PURE HELPERS & CONSTANTS
 // =====================================================================
-const escapeHtml = (s = "") =>
-  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
 const isValidEmail = (v = "") => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim());
 
 const getOrCreateDeviceId = () => {
@@ -1836,6 +416,11 @@ function App() {
   const [showQuickAddSheet, setShowQuickAddSheet] = useState(false);
   const [showVoiceAssistant, setShowVoiceAssistant] = useState(false);
   const [animationsEnabled, setAnimationsEnabled] = useState(localStorage.getItem("pmms_animations") !== "false");
+  const [performancePreference, setPerformancePreference] = useState(readPerformancePreference);
+  const [performanceTier, setPerformanceTier] = useState(() => resolvePerformanceTier(readPerformancePreference()));
+  const performanceSampledRef = useRef(false);
+  const [isWakingServer, setIsWakingServer] = useState(false);
+  const [bootAttempt, setBootAttempt] = useState(1);
   const [hideBalance, setHideBalance] = useState(localStorage.getItem("pmms_privacy") === "true");
   const [exportScope, setExportScope] = useState("filtered"); // filtered | all
   const [exportingFormat, setExportingFormat] = useState(""); // "" | "jpg" | "receipt"
@@ -1875,6 +460,68 @@ function App() {
     });
   };
 
+  useEffect(() => {
+    let active = true;
+    if (performancePreference !== "auto") {
+      setPerformanceTier(performancePreference);
+      return () => { active = false; };
+    }
+
+    const initialTier = resolvePerformanceTier("auto");
+    setPerformanceTier(initialTier);
+    if (!performanceSampledRef.current) {
+      performanceSampledRef.current = true;
+      const stopSampling = startFrameRateSample((averageFps) => {
+        if (active && averageFps < 45) setPerformanceTier("lite");
+      }, { duration: 1500 });
+      isBatteryLowAndDischarging()
+        .then((isLowBattery) => {
+          if (active && isLowBattery) setPerformanceTier("lite");
+        })
+        .catch((error) => console.warn("Could not check the battery performance signal.", error));
+      return () => {
+        active = false;
+        stopSampling();
+      };
+    }
+
+    isBatteryLowAndDischarging()
+      .then((isLowBattery) => {
+        if (active && isLowBattery) setPerformanceTier("lite");
+      })
+      .catch((error) => console.warn("Could not check the battery performance signal.", error));
+    return () => { active = false; };
+  }, [performancePreference]);
+
+  const updateGuestLanguage = (nextLanguage) => {
+    setGuestLanguage(nextLanguage);
+    try {
+      localStorage.setItem("pmms_guest_lang", nextLanguage);
+    } catch (error) {
+      console.warn("Could not save the guest language preference.", error);
+    }
+  };
+
+  const changePerformancePreference = (event) => {
+    const nextPreference = event.target.value;
+    try {
+      writePerformancePreference(nextPreference);
+      setPerformancePreference(nextPreference);
+    } catch (error) {
+      console.error("Could not save the device performance preference.", error);
+      showToast(t("performanceSaveError"), "error");
+    }
+  };
+
+  const dismissReminderBanner = () => {
+    setReminderBannerDismissed(true);
+    try {
+      window.sessionStorage.setItem("pmms_reminder_banner_dismissed", "true");
+    } catch (error) {
+      console.warn("Could not remember the reminder banner dismissal.", error);
+    }
+  };
+
   // Core Auth & Session State
   const [isAppLoading, setIsAppLoading] = useState(!!localStorage.getItem("token"));
   const [serverOffline, setServerOffline] = useState(false);
@@ -1893,11 +540,18 @@ function App() {
 
   const [token, setToken] = useState(localStorage.getItem("token"));
   const [refreshToken, setRefreshToken] = useState(localStorage.getItem("refreshToken"));
+  const [guestLanguage, setGuestLanguage] = useState(() => localStorage.getItem("pmms_guest_lang") === "te" ? "te" : "en");
+  const loginWarmupAttemptedRef = useRef(false);
   const tokenRef = useRef(token);
   const refreshTokenRef = useRef(refreshToken);
 
   useEffect(() => { tokenRef.current = token; }, [token]);
   useEffect(() => { refreshTokenRef.current = refreshToken; }, [refreshToken]);
+  useEffect(() => {
+    if (token || loginWarmupAttemptedRef.current) return;
+    loginWarmupAttemptedRef.current = true;
+    fetch(API.replace(/\/api\/?$/, "/"), { method: "GET" }).catch(() => {});
+  }, [token]);
 
   const [userProfile, setUserProfile] = useState(() => {
     try {
@@ -1907,7 +561,9 @@ function App() {
       return DEFAULT_PROFILE;
     }
   });
-  const language = userProfile.preferred_language || "en";
+  const language = token && token !== "null"
+    ? userProfile.preferred_language || "en"
+    : guestLanguage;
   const t = (key) => translate(language, key);
   const langRef = useRef(userProfile.preferred_language || "en");
   useEffect(() => { langRef.current = userProfile.preferred_language || "en"; }, [userProfile.preferred_language]);
@@ -1916,6 +572,14 @@ function App() {
   const [editName, setEditName] = useState("");
   const [pushEnabled, setPushEnabled] = useState(false);
   const [isProcessingPush, setIsProcessingPush] = useState(false);
+  const [reminderBannerDismissed, setReminderBannerDismissed] = useState(() => {
+    try {
+      return typeof window !== "undefined" && window.sessionStorage.getItem("pmms_reminder_banner_dismissed") === "true";
+    } catch (error) {
+      console.warn("Could not read the reminder banner preference.", error);
+      return false;
+    }
+  });
 
   // Auth Inputs & Direct Login OTP State
   const [email, setEmail] = useState("");
@@ -1962,7 +626,7 @@ function App() {
       return true;
     }).slice(0, 3);
   }, [allTransactions]);
-  const [showAllHistory, setShowAllHistory] = useState(false);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(5);
   const [rawMonthlyData, setRawMonthlyData] = useState([]);
   const [insights, setInsights] = useState(null);
   const [isSavingTx, setIsSavingTx] = useState(false);
@@ -2844,53 +1508,81 @@ function App() {
         return;
       }
 
-      if (showLoader) setIsAppLoading(true);
+      if (showLoader) {
+        setIsAppLoading(true);
+        setBootAttempt(1);
+        setIsWakingServer(false);
+      }
+      const maxAttempts = showLoader ? 3 : 1;
+      const wakeTimer = showLoader
+        ? window.setTimeout(() => setIsWakingServer(true), 3000)
+        : null;
       try {
-        const pRes = await authFetch("/auth/me");
-        if (pRes.revoked) {
-          if (showLoader) setIsAppLoading(false);
-          return;
-        }
-        if (pRes.status >= 500) {
-          if (pRes.dbError) showToast("Server is temporarily busy. Please try again shortly.", "error");
-          else setServerOffline(true);
-          if (showLoader) setIsAppLoading(false);
-          return;
-        }
+        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+          setBootAttempt(attempt);
+          try {
+            const pRes = await authFetch("/auth/me");
+            if (pRes.revoked) return;
+            if (pRes.status >= 500) {
+              if (pRes.data?.code === "DB_ERROR") {
+                showToast("Server is temporarily busy. Please try again shortly.", "error");
+                return;
+              }
+              if (showLoader && attempt < maxAttempts) {
+                setIsWakingServer(true);
+                setBootAttempt(attempt + 1);
+                await new Promise((resolve) => window.setTimeout(resolve, 4000));
+                continue;
+              }
+              if (pRes.dbError) showToast("Server is temporarily busy. Please try again shortly.", "error");
+              else setServerOffline(true);
+              return;
+            }
 
-        if (pRes.ok && pRes.data?.user) {
-          setUserProfile((prev) => {
-            const merged = { ...prev, ...pRes.data.user };
-            localStorage.setItem("pmms_user", JSON.stringify(merged));
-            return merged;
-          });
-          if (pRes.data.user.auth_provider) setAuthProvider(pRes.data.user.auth_provider);
+            if (pRes.ok && pRes.data?.user) {
+              setUserProfile((prev) => {
+                const merged = { ...prev, ...pRes.data.user };
+                localStorage.setItem("pmms_user", JSON.stringify(merged));
+                return merged;
+              });
+              if (pRes.data.user.auth_provider) setAuthProvider(pRes.data.user.auth_provider);
+            }
+
+            const [tRes, mRes, iRes] = await Promise.all([
+              authFetch("/transactions"),
+              authFetch("/transactions/monthly"),
+              authFetch("/transactions/insights"),
+            ]);
+
+            if (tRes.revoked) return;
+
+            authFetch("/notifications/check-behavior", { method: "POST" }).catch(() => {});
+
+            if (tRes.ok && Array.isArray(tRes.data)) {
+              setTransactions(tRes.data);
+              setAllTransactions(tRes.data);
+            }
+            if (mRes.ok && Array.isArray(mRes.data)) setRawMonthlyData(mRes.data);
+            if (iRes.ok) setInsights(iRes.data);
+            setServerOffline(false);
+            return;
+          } catch {
+            if (!showLoader || attempt >= maxAttempts) {
+              setServerOffline(true);
+              return;
+            }
+            setIsWakingServer(true);
+            setBootAttempt(attempt + 1);
+            await new Promise((resolve) => window.setTimeout(resolve, 4000));
+          }
         }
-
-        const [tRes, mRes, iRes] = await Promise.all([
-          authFetch("/transactions"),
-          authFetch("/transactions/monthly"),
-          authFetch("/transactions/insights"),
-        ]);
-
-        if (tRes.revoked) {
-          if (showLoader) setIsAppLoading(false);
-          return;
-        }
-
-        authFetch("/notifications/check-behavior", { method: "POST" }).catch(() => {});
-
-        if (tRes.ok && Array.isArray(tRes.data)) {
-          setTransactions(tRes.data);
-          setAllTransactions(tRes.data);
-        }
-        if (mRes.ok && Array.isArray(mRes.data)) setRawMonthlyData(mRes.data);
-        if (iRes.ok) setInsights(iRes.data);
-        setServerOffline(false);
-      } catch {
-        setServerOffline(true);
       } finally {
-        if (showLoader) setIsAppLoading(false);
+        if (wakeTimer !== null) window.clearTimeout(wakeTimer);
+        if (showLoader) {
+          setIsWakingServer(false);
+          setBootAttempt(1);
+          setIsAppLoading(false);
+        }
       }
     },
     [authFetch, isAppLocked, showToast]
@@ -2913,19 +1605,21 @@ function App() {
   // 💸 TRANSACTIONS CRUD & FILTERS (WITH OPTIONAL 80-CHAR REMARK)
   // =====================================================================
   const handleSubmit = async (type, overrides = {}) => {
-    if (isSavingTx) return;
+    if (isSavingTx) return { ok: false, error: "A transaction is already being saved." };
     setTxErrorMsg("");
     const isEditing = Boolean(editingId) && overrides.forceCreate !== true;
     const txTitle = (overrides.title !== undefined ? overrides.title : title).trim();
     const txAmount = Number(overrides.amount !== undefined ? overrides.amount : amount);
     const txCategory = overrides.category || category;
     if (!txTitle) {
-      setTxErrorMsg("Please enter a title (for example: Grocery, Rent, or Salary).");
-      return;
+      const error = "Please enter a title (for example: Grocery, Rent, or Salary).";
+      setTxErrorMsg(error);
+      return { ok: false, error };
     }
     if (!Number.isFinite(txAmount) || txAmount <= 0) {
-      setTxErrorMsg("Please enter a valid amount greater than ₹0.");
-      return;
+      const error = "Please enter a valid amount greater than ₹0.";
+      setTxErrorMsg(error);
+      return { ok: false, error };
     }
 
     setIsSavingTx(true);
@@ -2958,20 +1652,22 @@ function App() {
         setCategory("Other");
         setDate(toISTDateKey());
         setShowQuickAddSheet(false);
-        fetchAllData(false);
-        return true;
-      } else if (!r.revoked) {
-        const errText = r.data.message || r.data.error || "Could not save transaction.";
+        await fetchAllData(false);
+        return { ok: true };
+      }
+      const errText = r.data?.message || r.data?.error || "Could not save transaction.";
+      if (!r.revoked) {
         setTxErrorMsg(errText);
         showToast(errText, "error");
       }
+      return { ok: false, error: errText };
     } catch {
       setTxErrorMsg(DEVICE_ERROR_MSG);
       showToast(DEVICE_ERROR_MSG, "error");
+      return { ok: false, error: DEVICE_ERROR_MSG };
     } finally {
       setIsSavingTx(false);
     }
-    return false;
   };
 
   const handleEntryTypeChange = (nextType) => setEntryType(nextType);
@@ -3012,6 +1708,15 @@ function App() {
     setTxErrorMsg("");
     setDate(toISTDateKey());
     setShowQuickAddSheet(false);
+  };
+
+  const focusDesktopEntry = () => {
+    setActiveTab("home");
+    setShowQuickAddSheet(false);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById("desktop-entry-amount")?.focus({ preventScroll: true });
+    }, 80);
   };
 
   const deleteTransaction = async (id) => {
@@ -3059,6 +1764,7 @@ function App() {
   };
 
   const applyFilters = async (overrides = {}) => {
+    setVisibleHistoryCount(5);
     const query = new URLSearchParams({
       type: overrides.type !== undefined ? overrides.type : filterType,
       category: overrides.category !== undefined ? overrides.category : filterCategory,
@@ -3081,6 +1787,7 @@ function App() {
   };
 
   const clearFilters = () => {
+    setVisibleHistoryCount(5);
     setFilterType("All");
     setFilterCategory("All");
     setSearchQuery("");
@@ -3089,241 +1796,42 @@ function App() {
     fetchAllData(false);
   };
 
+  const viewPendingTransactions = () => {
+    setActiveTab("history");
+    setFilterType("pending");
+    setFilterCategory("All");
+    setSearchQuery("");
+    setFilterStartDate("");
+    setFilterEndDate("");
+    applyFilters({
+      type: "pending",
+      category: "All",
+      search: "",
+      startDate: "",
+      endDate: "",
+    });
+  };
+
   // =====================================================================
   // 🖼️ LIQUID GLASS JPG EXPORTS (FILTERED / ALL RECORDS + SINGLE RECEIPT)
   // =====================================================================
-  const buildStatementHeaderHtml = (subtitle, dateRange, inc, exp, pend, bal) => `
-    <header style="display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding-bottom:22px;border-bottom:1px solid rgba(148,163,184,.24);">
-      <div>
-        <div style="font-size:34px;font-weight:900;letter-spacing:-1.6px;"><span style="color:#f59e0b;">Sub</span><span style="color:#0f172a;">hams</span></div>
-        <div style="margin-top:5px;color:#334155;font-size:15px;font-weight:800;">${escapeHtml(subtitle)}</div>
-        <div style="margin-top:8px;color:#64748b;font-size:12px;font-weight:700;">${escapeHtml(translate(language, "dateRange"))}: ${escapeHtml(dateRange)}</div>
-      </div>
-      <div style="max-width:260px;padding:10px 14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);color:#334155;text-align:right;font-size:13px;font-weight:800;overflow-wrap:anywhere;">
-        ${escapeHtml(translate(language, "accountName"))}<br/>
-        <span style="color:#0f172a;">${escapeHtml(userProfile.username || "User")}</span>
-      </div>
-    </header>
-    <section style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0 24px;">
-      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.72),rgba(236,253,245,.52));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-        <div style="color:#047857;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "received"))}</div>
-        <div style="margin-top:5px;color:#065f46;font-size:20px;font-weight:900;">₹${inc.toLocaleString("en-IN")}</div>
-      </div>
-      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.72),rgba(254,242,242,.52));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-        <div style="color:#b91c1c;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "paid"))}</div>
-        <div style="margin-top:5px;color:#991b1b;font-size:20px;font-weight:900;">₹${exp.toLocaleString("en-IN")}</div>
-      </div>
-      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.74),rgba(255,251,235,.56));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-        <div style="color:#b45309;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "pending"))}</div>
-        <div style="margin-top:5px;color:#92400e;font-size:20px;font-weight:900;">₹${pend.toLocaleString("en-IN")}</div>
-      </div>
-      <div style="padding:14px;border:1px solid rgba(255,255,255,.9);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.74),rgba(239,246,255,.56));box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-        <div style="color:#1d4ed8;font-size:11px;font-weight:800;">${escapeHtml(translate(language, "netBalance"))}</div>
-        <div style="margin-top:5px;color:${bal >= 0 ? "#1d4ed8" : "#b91c1c"};font-size:20px;font-weight:900;">${bal < 0 ? "-" : ""}₹${Math.abs(bal).toLocaleString("en-IN")}</div>
-      </div>
-    </section>
-    <div style="margin:-11px 0 24px;padding:13px 16px;border:1px solid rgba(255,255,255,.96);border-radius:16px;background:rgba(255,255,255,.58);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.96);">
-      <div style="color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;">${escapeHtml(translate(language, "balanceWords"))}</div>
-      <div style="margin-top:4px;color:#0f172a;font-size:13px;font-weight:800;line-height:1.45;">${escapeHtml(amountInWords(bal, language))}</div>
-    </div>`;
-
-  const buildRowsHtml = (list) => list.map((transaction) => {
-    const isInc = transaction.type === "income";
-    const isExp = transaction.type === "expense";
-    const accent = isInc ? "#059669" : isExp ? "#dc2626" : "#d97706";
-    const tint = isInc ? "rgba(236,253,245,.72)" : isExp ? "rgba(254,242,242,.72)" : "rgba(255,251,235,.78)";
-    const category = transaction.category || "Other";
-    const title = String(transaction.title || "").trim();
-    const duplicateTitle = isDuplicateCategoryTitle(title, category, language);
-    const status = isInc ? "received" : isExp ? "paid" : "pending";
-    const remark = transaction.remark
-      ? `<div style="margin-top:4px;color:#64748b;font-size:11px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;">${escapeHtml(translate(language, "note"))}: ${escapeHtml(transaction.remark)}</div>`
-      : "";
-    return `<tr style="background:${tint};">
-      <td style="padding:12px 10px;border-radius:14px 0 0 14px;color:#475569;font-size:12px;font-weight:700;white-space:nowrap;">${escapeHtml(formatTransactionDate(transaction.date))}</td>
-      <td style="padding:12px 10px;max-width:330px;">
-        <div style="color:#0f172a;font-size:13px;font-weight:800;overflow-wrap:anywhere;">${duplicateTitle ? `${categoryEmoji(category)} ${escapeHtml(translateCategory(language, category))}` : escapeHtml(title || translate(language, "other"))}</div>
-        ${remark}
-      </td>
-      <td style="padding:12px 10px;">${duplicateTitle ? "" : `<span style="display:inline-block;padding:5px 9px;border:1px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(255,255,255,.58);color:#334155;font-size:11px;font-weight:800;white-space:nowrap;">${categoryEmoji(category)} ${escapeHtml(translateCategory(language, category))}</span>`}</td>
-      <td style="padding:12px 10px;"><span style="display:inline-block;padding:5px 9px;border-radius:999px;background:${accent};color:#fff;font-size:10px;font-weight:900;white-space:nowrap;">${escapeHtml(translate(language, status))}</span></td>
-      <td style="padding:12px 10px;border-radius:0 14px 14px 0;color:${accent};font-size:14px;font-weight:900;text-align:right;white-space:nowrap;">₹${Number(transaction.amount).toLocaleString("en-IN")}</td>
-    </tr>`;
-  }).join("");
-
-  const exportStatement = async () => {
-    const sourceList = exportScope === "all" ? allTransactions : transactions;
-    if (sourceList.length === 0) return showToast(translate(language, "noTransactionsToExport"), "error");
-    setExportingFormat("jpg");
-
-    if (tokenRef.current) {
-      authFetch("/notifications/track-feature", {
-        method: "POST",
-        body: JSON.stringify({ feature_name: "jpg_report_downloaded" }),
-      }).catch(() => {});
-    }
-
-    const rInc = sourceList.filter((t) => t.type === "income").reduce((a, b) => a + Number(b.amount), 0);
-    const rExp = sourceList.filter((t) => t.type === "expense").reduce((a, b) => a + Number(b.amount), 0);
-    const rPend = sourceList.filter((t) => t.type === "pending").reduce((a, b) => a + Number(b.amount), 0);
-    const rBal = rInc - rExp;
-    const dates = sourceList
-      .map((transaction) => transaction.date ? toISTDateKey(transaction.date) : "")
-      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
-      .sort();
-    const rangeStart = exportScope === "filtered" && filterStartDate ? filterStartDate : dates[0];
-    const rangeEnd = exportScope === "filtered" && filterEndDate ? filterEndDate : dates[dates.length - 1];
-    const dateRange = rangeStart
-      ? `${formatTransactionDate(rangeStart)}${rangeEnd && rangeEnd !== rangeStart ? ` — ${formatTransactionDate(rangeEnd)}` : ""}`
-      : "—";
-    const scopeLabel = translate(language, exportScope === "all" ? "allRecords" : "filteredRecords");
-    const reportDiv = document.createElement("div");
-    reportDiv.style.cssText =
-      "position:fixed;left:-10000px;top:0;width:900px;padding:28px;background:radial-gradient(ellipse at 12% 0%,#dbeafe 0%,transparent 42%),radial-gradient(ellipse at 95% 100%,#d1fae5 0%,transparent 40%),radial-gradient(ellipse at 80% 6%,#fef3c7 0%,transparent 30%),linear-gradient(135deg,#f5f3ff,#eff6ff 55%,#f0fdf4);font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;";
-    reportDiv.innerHTML = `
-      <div style="position:relative;overflow:hidden;padding:28px;border:2px solid rgba(255,255,255,.96);border-radius:24px;background:linear-gradient(155deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.62) 100%);box-shadow:0 24px 58px rgba(15,23,42,.15),inset 0 1.5px 0 rgba(255,255,255,.99);">
-        <div style="position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,.68) 0%,rgba(255,255,255,.18) 18%,transparent 42%,rgba(255,255,255,.12) 100%);"></div>
-        <div style="position:relative;z-index:1;">
-          ${buildStatementHeaderHtml(scopeLabel, dateRange, rInc, rExp, rPend, rBal)}
-          <table style="width:100%;border-collapse:separate;border-spacing:0 9px;text-align:left;font-size:13px;">
-            <thead><tr style="color:#64748b;font-size:11px;text-transform:uppercase;">
-              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "date"))}</th>
-              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "titleAndNote"))}</th>
-              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "category"))}</th>
-              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "status"))}</th>
-              <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);text-align:right;">${escapeHtml(translate(language, "amount"))}</th>
-            </tr></thead>
-            <tbody>${buildRowsHtml(sourceList)}</tbody>
-          </table>
-        </div>
-      </div>
-      <div style="padding-top:10px;color:#64748b;font-size:10.5px;text-align:center;">${escapeHtml(translate(language, "manualEntryDisclaimer"))}</div>`;
-
-    document.body.appendChild(reportDiv);
-    try {
-      const canvas = await html2canvas(reportDiv, { scale: 2, useCORS: true, backgroundColor: null });
-      const link = document.createElement("a");
-      link.download = `Subhams_${exportScope === "all" ? "All_Records" : "Filtered"}_${toISTDateKey()}.jpg`;
-      link.href = canvas.toDataURL("image/jpeg", 0.94);
-      link.click();
-      showToast(translate(language, "statementSaved"), "success");
-    } catch (error) {
-      console.error("Could not generate statement JPG.", error);
-      showToast("Could not generate JPG image.", "error");
-    } finally {
-      document.body.removeChild(reportDiv);
-      setExportingFormat("");
-    }
-  };
-
-  // Single transaction JPG receipt for WhatsApp sharing.
-  const downloadSingleReceiptJpg = async (t, action = "download") => {
-    setExportingFormat("receipt");
-    const isInc = t.type === "income";
-    const isExp = t.type === "expense";
-    const accent = isInc ? "#059669" : isExp ? "#dc2626" : "#d97706";
-    const statusText = translate(language, isInc ? "received" : isExp ? "paid" : "pending");
-    const category = t.category || "Other";
-    const titleMatchesCategory = isDuplicateCategoryTitle(t.title, category, language);
-    const timestamp = t.created_at || t.createdAt || t.updated_at || t.updatedAt;
-    const dateTime = timestamp ? formatDateTime(timestamp, language) : formatTransactionDate(t.date);
-    const remarkBoxHtml = t.remark
-      ? `<div style="margin-top:20px;padding:15px 17px;border:1px solid rgba(255,255,255,.9);border-radius:18px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);text-align:left;">
-           <div style="margin-bottom:5px;color:#64748b;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;">${escapeHtml(translate(language, "note"))}</div>
-           <div style="color:#0f172a;font-size:14px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;">${escapeHtml(t.remark)}</div>
-         </div>`
-      : "";
-
-    const receiptDiv = document.createElement("div");
-    receiptDiv.style.cssText =
-      "position:fixed;left:-10000px;top:0;width:560px;padding:26px;background:radial-gradient(ellipse at 12% 0%,#dbeafe 0%,transparent 44%),radial-gradient(ellipse at 100% 100%,#d1fae5 0%,transparent 40%),radial-gradient(ellipse at 80% 6%,#fef3c7 0%,transparent 30%),linear-gradient(135deg,#f5f3ff,#eff6ff 55%,#f0fdf4);font-family:'Segoe UI',sans-serif;color:#0f172a;box-sizing:border-box;";
-    receiptDiv.innerHTML = `
-      <div style="position:relative;overflow:hidden;padding:26px;border:2px solid rgba(255,255,255,.96);border-radius:24px;background:linear-gradient(155deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.62) 100%);box-shadow:0 24px 58px rgba(15,23,42,.16),inset 0 1.5px 0 rgba(255,255,255,.99);">
-        <div style="position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,.68) 0%,rgba(255,255,255,.18) 18%,transparent 42%,rgba(255,255,255,.12) 100%);"></div>
-        <div style="position:relative;z-index:1;">
-        <header style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:17px;border-bottom:1px solid rgba(148,163,184,.24);">
-          <div style="font-size:28px;font-weight:900;letter-spacing:-1.3px;"><span style="color:#f59e0b;">Sub</span><span style="color:#0f172a;">hams</span></div>
-          <span style="padding:7px 12px;border-radius:999px;background:${accent};color:#fff;font-size:11px;font-weight:900;letter-spacing:.4px;">${escapeHtml(statusText)}</span>
-        </header>
-        <section style="padding:24px 0 18px;text-align:center;">
-          <div style="color:${accent};font-size:42px;font-weight:900;letter-spacing:-1.4px;">₹${Number(t.amount).toLocaleString("en-IN")}</div>
-          <div style="margin-top:8px;color:#475569;font-size:12px;font-weight:700;">${escapeHtml(translate(language, "amountInWordsLabel"))}</div>
-          <div style="margin-top:3px;color:#0f172a;font-size:15px;font-weight:800;line-height:1.5;">${escapeHtml(amountInWords(t.amount, language))}</div>
-          ${titleMatchesCategory || !String(t.title || "").trim() ? "" : `<div style="margin-top:18px;color:#0f172a;font-size:19px;font-weight:900;line-height:1.45;overflow-wrap:anywhere;">${escapeHtml(t.title)}</div>`}
-          <div style="display:inline-flex;align-items:center;gap:7px;margin-top:12px;padding:8px 13px;border:1px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(255,255,255,.58);color:#334155;font-size:12px;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-            <span style="font-size:16px;">${categoryEmoji(category)}</span>${escapeHtml(translateCategory(language, category))}
-          </div>
-        </section>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:15px;border-top:1px solid rgba(148,163,184,.22);">
-          <div style="padding:11px 12px;border:1px solid rgba(255,255,255,.9);border-radius:15px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-            <div style="color:#64748b;font-size:10px;font-weight:800;">${escapeHtml(translate(language, "dateTime"))}</div>
-            <div style="margin-top:4px;color:#0f172a;font-size:12px;font-weight:800;">${escapeHtml(dateTime)}</div>
-          </div>
-          <div style="padding:11px 12px;border:1px solid rgba(255,255,255,.9);border-radius:15px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 rgba(255,255,255,.96);">
-            <div style="color:#64748b;font-size:10px;font-weight:800;">${escapeHtml(translate(language, "accountName"))}</div>
-            <div style="margin-top:4px;color:#0f172a;font-size:12px;font-weight:800;overflow-wrap:anywhere;">${escapeHtml(userProfile.username || "User")}</div>
-          </div>
-        </div>
-        ${remarkBoxHtml}
-        </div>
-      </div>
-      <div style="padding-top:9px;color:#64748b;font-size:10.5px;text-align:center;">${escapeHtml(translate(language, "manualEntryDisclaimer"))}</div>`;
-
-    document.body.appendChild(receiptDiv);
-    try {
-      const canvas = await html2canvas(receiptDiv, { scale: 2, useCORS: true, backgroundColor: null });
-      const safeName = String(t.title || "Receipt").replace(/[^a-z0-9]/gi, "_").slice(0, 24);
-      const fileName = `Subhams_Receipt_${safeName}_${toISTDateKey(t.date || "")}.jpg`;
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob((result) => {
-          if (result) resolve(result);
-          else reject(new Error("Could not encode the receipt JPG."));
-        }, "image/jpeg", 0.95);
-      });
-      const downloadJpg = () => {
-        const objectUrl = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.download = fileName;
-        link.href = objectUrl;
-        link.style.display = "none";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      };
-      const receiptFile = typeof File === "function" ? new File([blob], fileName, { type: "image/jpeg" }) : null;
-      let canShareFile = false;
-      if (receiptFile && typeof navigator.share === "function" && typeof navigator.canShare === "function") {
-        try {
-          canShareFile = navigator.canShare({ files: [receiptFile] });
-        } catch (capabilityError) {
-          console.error("Could not check JPG sharing support.", capabilityError);
-        }
-      }
-      if (action === "share" && isMobileDevice() && canShareFile) {
-        try {
-          await navigator.share({ files: [receiptFile], title: "Subhams Receipt" });
-          showToast(translate(language, "receiptShared"), "success");
-        } catch (shareError) {
-          if (shareError && (shareError.name === "AbortError" || shareError.name === "NotAllowedError")) {
-            downloadJpg();
-            showToast(translate(language, "receiptSaved"), "success");
-          } else {
-            throw shareError;
-          }
-        }
-      } else {
-        downloadJpg();
-        showToast(translate(language, "receiptSaved"), "success");
-      }
-    } catch (error) {
-      console.error("Could not export receipt JPG.", error);
-      showToast("Could not export receipt JPG.", "error");
-    } finally {
-      document.body.removeChild(receiptDiv);
-      setExportingFormat("");
-    }
-  };
+  const { exportStatement, downloadSingleReceiptJpg } = createReceiptExporter({
+    allTransactions,
+    transactions,
+    exportScope,
+    filterStartDate,
+    filterEndDate,
+    language,
+    userProfile,
+    tokenRef,
+    authFetch,
+    setExportingFormat,
+    showToast,
+    formatTransactionDate,
+    formatDateTime,
+    isDuplicateCategoryTitle,
+    isMobileDevice,
+  });
 
   // =====================================================================
   // 🧮 INTEREST CALCULATOR & SHARE
@@ -3400,6 +1908,20 @@ function App() {
   const expense = allTransactions.filter((t) => t.type === "expense").reduce((a, b) => a + Number(b.amount), 0);
   const pending = allTransactions.filter((t) => t.type === "pending").reduce((a, b) => a + Number(b.amount), 0);
   const balance = income - expense;
+  const spendTotalsByCategory = allTransactions.reduce((totals, transaction) => {
+    if (transaction.type !== "expense") return totals;
+    const categoryName = transaction.category || "Other";
+    totals[categoryName] = (totals[categoryName] || 0) + Number(transaction.amount || 0);
+    return totals;
+  }, {});
+  const localTopSpend = Object.entries(spendTotalsByCategory).sort((left, right) => right[1] - left[1])[0];
+  const topSpendCategory = insights?.topCategory && Number(insights.amount) > 0
+    ? insights.topCategory
+    : localTopSpend?.[0] || "Other";
+  const topSpendAmount = insights?.topCategory && Number(insights.amount) > 0
+    ? Number(insights.amount)
+    : localTopSpend?.[1] || 0;
+  const topSpendPercent = expense > 0 ? Math.round((topSpendAmount / expense) * 100) : 0;
 
   const todayIso = toISTDateKey();
   const todayIncome = allTransactions
@@ -3424,8 +1946,8 @@ function App() {
   let smartMsgTe = null;
   let insightClass = "insight-blue";
   if (income > 0 || expense > 0) {
-    const topDrain = translateCategory(language, insights?.topCategory || "Other");
-    const topAmount = insights?.amount || 0;
+    const topDrain = translateCategory(language, topSpendCategory);
+    const topAmount = topSpendAmount;
     if (expense > income) {
       const deficit = expense - income;
       smartMsg = `⚠️ Budget Alert: Expenses exceed income by ${fmtInsightMoney(deficit)}. Top spend: ${topDrain} (${fmtInsightMoney(topAmount)}).`;
@@ -3452,6 +1974,53 @@ function App() {
       insightClass = "insight-blue";
     }
   }
+
+  const renderInsightPanel = (headingKey) => {
+    if (!smartMsg && topSpendAmount <= 0 && pending <= 0) return null;
+    const topSpendLabel = t("topSpendChip")
+      .replace("{category}", translateCategory(language, topSpendCategory))
+      .replace("{amount}", fmtMoney(topSpendAmount))
+      .replace("{percent}", String(topSpendPercent));
+    const pendingLabel = t("pendingChip").replace("{amount}", fmtMoney(pending));
+    const todayLabel = t("todayPaceChip")
+      .replace("{income}", fmtMoney(todayIncome))
+      .replace("{expense}", fmtMoney(todayExpense));
+
+    return (
+      <div className="glass-card insight-card">
+        <div className={insightClass}>
+          <h4>💡 {t(headingKey)}</h4>
+          {smartMsg && <div className="insight-headline">{language === "te" ? smartMsgTe : smartMsg}</div>}
+          {(income > 0 || expense > 0) && (
+            <div className="insight-progress">
+              <div className="insight-progress-labels">
+                <span>{t("spendVsSave")}</span>
+                <span>{t("spent")} {spendPercent}% · {t("saved")} {savePercent}%</span>
+              </div>
+              <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spendPercent}%, ${t("saved")} ${savePercent}%`}>
+                <span className="insight-progress-spend" style={{ width: `${spendPercent}%` }} />
+                <span className="insight-progress-save" style={{ width: `${savePercent}%` }} />
+              </div>
+            </div>
+          )}
+          <div className="insight-action-chips">
+            {topSpendAmount > 0 && (
+              <span className="insight-action-chip">
+                {categoryEmoji(topSpendCategory)} {topSpendLabel}
+              </span>
+            )}
+            {pending > 0 ? (
+              <button type="button" className="insight-action-chip insight-pending-chip" onClick={viewPendingTransactions}>
+                {pendingLabel}
+              </button>
+            ) : (
+              <span className="insight-action-chip">{todayLabel}</span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const renderToast = () =>
     toast ? (
@@ -3581,9 +2150,10 @@ function App() {
   if (isAppLoading && !token) {
     return (
       <div style={smStyles.container}>
-        <style>{globalStyles}</style>
+
         {renderToast()}
         <GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="LOADING" backIcon="₹" backSubtitle="Please Wait" />
+        <p className="boot-loading-caption">{t("loadingSecureData")}</p>
       </div>
     );
   }
@@ -3591,7 +2161,7 @@ function App() {
   if (token && isAppLocked) {
     return (
       <>
-        <style>{globalStyles}</style>
+
         {renderToast()}
         <AppLockScreen onUnlock={handleAppUnlock} />
       </>
@@ -3605,33 +2175,34 @@ function App() {
     const guideItems = [
       {
         icon: "🔐",
-        title: "Safe Login / సురక్షిత లాగిన్",
-        en: "Use Google on your own phone or laptop, or Email + Password with a 6-digit code so nobody else can enter.",
-        te: "మీ ఫోన్/ల్యాప్‌టాప్‌లో Google తో లేదా 6-అంకెల ఇమెయిల్ కోడ్‌తో సురక్షితంగా లాగిన్ అవ్వండి.",
+        title: t("guideSecureTitle"),
+        description: t("guideSecureDescription"),
       },
       {
         icon: "💵",
-        title: "Live Rupee Vault / అసలైన రూపాయి నోట్లు",
-        en: "Watch your exact savings appear live as real Indian notes and coins.",
-        te: "మీ నిల్వను అసలైన రూపాయి నోట్లు మరియు నాణేల రూపంలో చూడండి.",
+        title: t("guideVaultTitle"),
+        description: t("guideVaultDescription"),
       },
       {
         icon: "🖼️",
-        title: "Liquid Glass JPG Receipts / సులభమైన రసీదులు",
-        en: "Save filtered or all records as a Liquid Glass JPG statement, or share a one-tap receipt.",
-        te: "ఫిల్టర్ చేసిన లేదా అన్ని రికార్డులను JPG స్టేట్‌మెంట్‌గా సేవ్ చేయండి లేదా ఒక్క ట్యాప్‌తో రసీదును షేర్ చేయండి.",
+        title: t("guideReceiptTitle"),
+        description: t("guideReceiptDescription"),
       },
       {
         icon: "🛡️",
-        title: "Your Devices, Your Control / పూర్తి నియంత్రణ",
-        en: "View every signed-in phone or laptop and Remove or Block unknown ones anytime.",
-        te: "మీ ఖాతా ఏ డివైస్‌లలో ఉందో చూసి, తెలియని వాటిని వెంటనే తొలగించండి లేదా బ్లాక్ చేయండి.",
+        title: t("guideDevicesTitle"),
+        description: t("guideDevicesDescription"),
+      },
+      {
+        icon: "🌿",
+        title: t("guideAdaptiveTitle"),
+        description: t("guideAdaptiveDescription"),
       },
     ];
 
     return (
-      <div className={animationsEnabled ? "" : "no-anim"} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "radial-gradient(circle at 15% 20%, #1e3a8a 0%, #0f172a 48%, #020617 100%)", padding: "22px 14px", position: "relative", overflow: "hidden" }}>
-        <style>{globalStyles}</style>
+      <div className={!animationsEnabled || performanceTier === "lite" ? "no-anim" : ""} data-perf={performanceTier} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "radial-gradient(circle at 15% 20%, #1e3a8a 0%, #0f172a 48%, #020617 100%)", padding: "22px 14px", position: "relative", overflow: "hidden" }}>
+
         {renderToast()}
 
         <div style={{ position: "fixed", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
@@ -3671,23 +2242,20 @@ function App() {
               </span>
               <span className="auth-guide-header-content">
                 <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(250, 204, 21, 0.18)", color: "#fde047", padding: "4px 11px", borderRadius: "999px", fontSize: "11px", fontWeight: "800", letterSpacing: "0.6px", marginBottom: "8px" }}>
-                  ✨ {t("whatNew").toUpperCase()} • కొత్త ఫీచర్లు
+                ✨ {t("whatNew").toUpperCase()}
                 </div>
                 <h2 style={{ margin: "0 0 4px 0", fontSize: "clamp(1.25rem, 3vw, 1.6rem)", fontWeight: "900", color: "#ffffff" }}>
-                  Simple, Private Money Tracking
+                {t("loginGuideHeading")}
                 </h2>
                 <p style={{ margin: 0, fontSize: "13px", color: "#cbd5e1" }}>
-                  మీ డబ్బు లెక్కలు సులభంగా మరియు సురక్షితంగా చూసుకోండి.
+                {t("loginGuideSubtitle")}
                 </p>
               </span>
             </button>
 
             <div
-              className="auth-guide-items"
-              style={{
-                marginTop: "16px",
-                display: window.innerWidth <= 860 && !showLoginGuide ? "none" : "flex",
-              }}
+              style={{ marginTop: "16px" }}
+              className={`auth-guide-items${showLoginGuide ? " open" : ""}`}
             >
               {guideItems.map((g, idx) => (
                 <div
@@ -3705,8 +2273,7 @@ function App() {
                   <span style={{ fontSize: "20px", lineHeight: 1.2 }}>{g.icon}</span>
                   <div>
                     <div style={{ fontWeight: "800", fontSize: "13.5px", color: "#ffffff", marginBottom: "3px" }}>{g.title}</div>
-                    <div style={{ fontSize: "12px", color: "#cbd5e1", lineHeight: "1.45" }}>{g.en}</div>
-                    <div style={{ fontSize: "11.5px", color: "#93c5fd", lineHeight: "1.45", marginTop: "2px" }}>{g.te}</div>
+                    <div style={{ fontSize: "12px", color: "#cbd5e1", lineHeight: "1.45" }}>{g.description}</div>
                   </div>
                 </div>
               ))}
@@ -3715,18 +2282,28 @@ function App() {
 
           {/* RIGHT SIDE AUTH GLASS CARD */}
           <div style={{ width: "100%", background: "rgba(255, 255, 255, 0.93)", backdropFilter: "blur(28px) saturate(190%)", WebkitBackdropFilter: "blur(28px) saturate(190%)", padding: "30px 24px", borderRadius: "28px", border: "1.5px solid rgba(255, 255, 255, 0.96)", boxShadow: "0 28px 65px rgba(0, 0, 0, 0.48), inset 0 1.5px 0 rgba(255,255,255,1)", textAlign: "center" }}>
-            <h1 className="brand-logo" style={{ fontSize: "2.35rem", marginBottom: "2px" }}>SUBHAMS</h1>
+            <div className="auth-card-brand-row">
+              <h1 className="brand-logo" style={{ fontSize: "2.35rem", marginBottom: "2px" }}>SUBHAMS</h1>
+              <button
+                type="button"
+                className="guest-language-switch"
+                aria-label={t("guestLanguage")}
+                onClick={() => updateGuestLanguage(guestLanguage === "te" ? "en" : "te")}
+              >
+                {guestLanguage === "te" ? "తెలుగు / EN" : "EN / తె"}
+              </button>
+            </div>
             <p style={{ margin: "0 0 18px 0", fontSize: "12px", fontWeight: "800", color: "#64748b", letterSpacing: "1px" }}>
-              PERSONAL MONEY MANAGEMENT SYSTEM
+              {t("personalMoneyManagementSystem").toUpperCase()}
             </p>
 
             {(authMode === "login" || authMode === "register") && (
               <div style={{ display: "flex", background: "#f1f5f9", padding: "4px", borderRadius: "14px", marginBottom: "18px", border: "1px solid #e2e8f0" }}>
                 <button type="button" onClick={() => switchAuthMode("login")} style={{ flex: 1, padding: "10px", borderRadius: "10px", border: "none", fontSize: "14px", fontWeight: "800", cursor: "pointer", background: authMode === "login" ? "#0f172a" : "transparent", color: authMode === "login" ? "#ffffff" : "#64748b" }}>
-                  Sign In
+                  {t("signIn")}
                 </button>
                 <button type="button" onClick={() => switchAuthMode("register")} style={{ flex: 1, padding: "10px", borderRadius: "10px", border: "none", fontSize: "14px", fontWeight: "800", cursor: "pointer", background: authMode === "register" ? "#10b981" : "transparent", color: authMode === "register" ? "#ffffff" : "#64748b" }}>
-                  Create Account
+                  {t("createAccount")}
                 </button>
               </div>
             )}
@@ -3750,10 +2327,10 @@ function App() {
             {/* 1. TWO-STEP SIGN IN: CREDENTIALS FIRST, THEN EMAIL OTP */}
             {authMode === "login" && (
               <form onSubmit={(event) => { if (loginOtpSent) login(event); else { event.preventDefault(); handleSendLoginOtp(); } }} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <input className="input-field" autoComplete="username" placeholder="Username or Email" value={username} onChange={(e) => { setUsername(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
+                <input className="input-field" autoComplete="username" placeholder={t("usernameOrEmail")} value={username} onChange={(e) => { setUsername(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
 
                 <div style={{ position: "relative" }}>
-                  <input className="input-field" style={{ paddingRight: "46px" }} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => { setPassword(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
+                  <input className="input-field" style={{ paddingRight: "46px" }} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder={t("password")} value={password} onChange={(e) => { setPassword(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
                   <button type="button" aria-label="Toggle password visibility" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
@@ -3766,14 +2343,14 @@ function App() {
                     disabled={lockoutTimer > 0 || loginOtpBusy}
                     style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || loginOtpBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: lockoutTimer > 0 || loginOtpBusy ? "not-allowed" : "pointer" }}
                   >
-                    {loginOtpBusy ? (language === "te" ? "ధృవీకరిస్తోంది…" : "Checking credentials…") : `${t("continue")} →`}
+                    {loginOtpBusy ? t("loginChecking") : `${t("continue")} →`}
                   </button>
                 ) : (
                   <div className="fade-up login-otp-step">
                     <input
                       className="input-field"
                       style={{ letterSpacing: "7px", fontWeight: "900", textAlign: "center", fontSize: "22px" }}
-                      placeholder="6-Digit Email OTP"
+                      placeholder={t("sixDigitEmailOtp")}
                       maxLength={6}
                       inputMode="numeric"
                       autoComplete="one-time-code"
@@ -3787,22 +2364,22 @@ function App() {
                       disabled={lockoutTimer > 0 || loginOtpBusy || loginOtpCooldown > 0}
                       style={{ padding: "11px", minHeight: "42px", borderRadius: "12px", border: "1px solid #cbd5e1", fontWeight: "800", fontSize: "13px", cursor: loginOtpBusy || loginOtpCooldown > 0 ? "not-allowed" : "pointer", background: loginOtpCooldown > 0 ? "#e2e8f0" : "#fff", color: loginOtpCooldown > 0 ? "#64748b" : "#2563eb" }}
                     >
-                      {loginOtpBusy ? (language === "te" ? "పంపుతోంది…" : "Sending…") : loginOtpCooldown > 0 ? `${loginOtpCooldown}s` : `${t("resend")} OTP`}
+                      {loginOtpBusy ? t("sending") : loginOtpCooldown > 0 ? `${loginOtpCooldown}s` : `${t("resend")} OTP`}
                     </button>
                     <button type="submit" disabled={lockoutTimer > 0 || authBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || authBusy ? "#94a3b8" : "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: lockoutTimer > 0 || authBusy ? "not-allowed" : "pointer", boxShadow: "0 8px 20px rgba(37, 99, 235, 0.32)" }}>
-                      {authBusy ? "Verifying..." : t("verifySignIn")}
+                      {authBusy ? t("verifying") : t("verifySignIn")}
                     </button>
                   </div>
                 )}
 
                 <div style={{ textAlign: "right" }}>
                   <span style={{ fontSize: "13px", color: "#2563eb", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("forgot")}>
-                    Forgot Password?
+                    {t("forgotPassword")}
                   </span>
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#94a3b8", fontSize: "12px", fontWeight: "700" }}>
-                  <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} /> OR CONTINUE WITH <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
+                  <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} /> {t("orContinueWith")} <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "center" }}>
@@ -3810,9 +2387,9 @@ function App() {
                 </div>
 
                 <div style={{ textAlign: "center", marginTop: "4px", fontSize: "11.5px", color: "#64748b" }}>
-                  By continuing, you agree to Subhams Networks{" "}
+                  {t("byContinuing")}{" "}
                   <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", textDecoration: "none", fontWeight: "700" }}>
-                    Privacy Policy &amp; Terms
+                    {t("privacyPolicyTerms")}
                   </a>
                 </div>
               </form>
@@ -3821,16 +2398,16 @@ function App() {
             {/* 2. REGISTER */}
             {authMode === "register" && (
               <form onSubmit={requestRegister} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <input className="input-field" autoComplete="email" placeholder="Email Address (e.g. you@gmail.com)" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setAuthError(""); }} disabled={authBusy} />
-                <input className="input-field" autoComplete="username" placeholder="Choose a Username (min 3 letters)" value={username} onChange={(e) => { setUsername(e.target.value); setAuthError(""); }} disabled={authBusy} />
+                <input className="input-field" autoComplete="email" placeholder={t("emailAddressExample")} type="email" value={email} onChange={(e) => { setEmail(e.target.value); setAuthError(""); }} disabled={authBusy} />
+                <input className="input-field" autoComplete="username" placeholder={t("chooseUsername")} value={username} onChange={(e) => { setUsername(e.target.value); setAuthError(""); }} disabled={authBusy} />
                 <div style={{ position: "relative" }}>
-                  <input className="input-field" style={{ paddingRight: "46px" }} autoComplete="new-password" type={showPassword ? "text" : "password"} placeholder="Create Password (min 6 characters)" value={password} onChange={(e) => { setPassword(e.target.value); setAuthError(""); }} disabled={authBusy} />
+                  <input className="input-field" style={{ paddingRight: "46px" }} autoComplete="new-password" type={showPassword ? "text" : "password"} placeholder={t("createPassword")} value={password} onChange={(e) => { setPassword(e.target.value); setAuthError(""); }} disabled={authBusy} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
                 <button type="submit" disabled={authBusy} style={{ padding: "14px", minHeight: "48px", background: authBusy ? "#94a3b8" : "linear-gradient(135deg, #10b981, #059669)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>
-                  {authBusy ? "Sending Email OTP..." : "Send Verification Code"}
+                  {authBusy ? t("sending") : t("sendVerificationCode")}
                 </button>
               </form>
             )}
@@ -3838,14 +2415,14 @@ function App() {
             {/* 3. REGISTER OTP */}
             {authMode === "otp" && (
               <form onSubmit={verifyOtpAndRegister} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <h3 style={{ color: "#f59e0b", margin: 0 }}>Verify Your Email</h3>
-                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>Enter the 6-digit code sent to <b>{email}</b></p>
+                <h3 style={{ color: "#f59e0b", margin: 0 }}>{t("verifyYourEmail")}</h3>
+                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>{t("enterCodeSentTo")} <b>{email}</b></p>
                 <input className="input-field" style={{ fontSize: "24px", letterSpacing: "8px", textAlign: "center", fontWeight: "900" }} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }} />
                 <button type="submit" disabled={authBusy} style={{ padding: "14px", minHeight: "48px", background: "#10b981", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>
-                  {authBusy ? "Verifying..." : "Verify & Create Account"}
+                  {authBusy ? t("verifying") : t("verifyCreateAccount")}
                 </button>
                 <span style={{ fontSize: "13px", color: "#ef4444", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("register")}>
-                  ← Back &amp; Edit Details
+                  {t("backEditDetails")}
                 </span>
               </form>
             )}
@@ -3853,14 +2430,14 @@ function App() {
             {/* 4. FORGOT PASSWORD */}
             {authMode === "forgot" && (
               <form onSubmit={handleForgotPassword} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <h3 style={{ color: "#ef4444", margin: 0 }}>Reset Password</h3>
-                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>Enter your registered email to receive a 6-digit reset code.</p>
-                <input className="input-field" autoComplete="email" placeholder="Registered Email Address" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setAuthError(""); }} />
+                <h3 style={{ color: "#ef4444", margin: 0 }}>{t("resetPassword")}</h3>
+                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>{t("resetPasswordDescription")}</p>
+                <input className="input-field" autoComplete="email" placeholder={t("registeredEmailAddress")} type="email" value={email} onChange={(e) => { setEmail(e.target.value); setAuthError(""); }} />
                 <button type="submit" disabled={authBusy} style={{ padding: "14px", minHeight: "48px", background: "#ef4444", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>
-                  {authBusy ? "Sending Code..." : "Send Reset Code"}
+                  {authBusy ? t("sending") : t("sendResetCode")}
                 </button>
                 <span style={{ fontSize: "14px", color: "#64748b", cursor: "pointer", fontWeight: "600" }} onClick={() => switchAuthMode("login")}>
-                  ← Back to Sign In
+                  {t("backToSignIn")}
                 </span>
               </form>
             )}
@@ -3868,20 +2445,20 @@ function App() {
             {/* 5. RESET PASSWORD OTP */}
             {authMode === "reset_otp" && (
               <form onSubmit={handleResetPassword} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <h3 style={{ color: "#ef4444", margin: 0 }}>Set New Password</h3>
-                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>Code sent to <b>{email}</b></p>
+                <h3 style={{ color: "#ef4444", margin: 0 }}>{t("setNewPassword")}</h3>
+                <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>{t("codeSentTo")} <b>{email}</b></p>
                 <input className="input-field" style={{ fontSize: "24px", letterSpacing: "8px", textAlign: "center", fontWeight: "900" }} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }} />
                 <div style={{ position: "relative" }}>
-                  <input className="input-field" style={{ paddingRight: "46px" }} autoComplete="new-password" type={showPassword ? "text" : "password"} placeholder="Enter New Password (min 6 chars)" value={newPassword} onChange={(e) => { setNewPassword(e.target.value); setAuthError(""); }} />
+                  <input className="input-field" style={{ paddingRight: "46px" }} autoComplete="new-password" type={showPassword ? "text" : "password"} placeholder={t("enterNewPassword")} value={newPassword} onChange={(e) => { setNewPassword(e.target.value); setAuthError(""); }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
                 <button type="submit" disabled={authBusy} style={{ padding: "14px", minHeight: "48px", background: "#10b981", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>
-                  {authBusy ? "Updating..." : "Save New Password"}
+                  {authBusy ? t("saving") : t("saveNewPassword")}
                 </button>
                 <span style={{ fontSize: "13px", color: "#ef4444", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("forgot")}>
-                  Cancel
+                  {t("cancel")}
                 </span>
               </form>
             )}
@@ -3899,16 +2476,11 @@ function App() {
   const exportCount = exportScope === "all" ? allTransactions.length : transactions.length;
 
   return (
-    <div className={`app-shell ${animationsEnabled ? "" : "no-anim"}`}>
-      <style>{globalStyles}</style>
+    <div className={`app-shell${!animationsEnabled || performanceTier === "lite" ? " no-anim" : ""}`} data-perf={performanceTier}>
+
       {renderToast()}
 
-      <div className="liquid-bg">
-        <div className="orb orb-1" />
-        <div className="orb orb-2" />
-        <div className="orb orb-3" />
-        <div className="orb orb-4" />
-      </div>
+      <div className="liquid-bg" aria-hidden="true" />
 
       {expiryWarning && (
         <div style={{ position: "fixed", top: 0, left: 0, width: "100%", background: "#ef4444", color: "white", textAlign: "center", padding: "10px", fontSize: "13px", fontWeight: "bold", zIndex: 99999 }}>
@@ -3919,6 +2491,10 @@ function App() {
       {isAppLoading && token && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.96)", backdropFilter: "blur(12px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
           <GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="LOADING" backIcon="₹" backSubtitle="Please Wait" />
+          <p className="boot-loading-caption">
+            {isWakingServer ? t("wakingServer") : t("loadingSecureData")}
+            {isWakingServer && bootAttempt > 1 ? ` ${t("connectingAttempt").replace("{attempt}", String(bootAttempt))}` : ""}
+          </p>
         </div>
       )}
 
@@ -3947,7 +2523,7 @@ function App() {
 
       <div className="marquee-container">
         <div className="marquee-text">
-          🚀 Welcome to Subhams PMMS! Live Indian Rupee Vault, One-tap Liquid Glass JPG Receipts &amp; Full Device Control. — Venkata Pavan Kumar.
+          {t("tickerMessage")}
         </div>
       </div>
 
@@ -3978,7 +2554,7 @@ function App() {
         </div>
 
         <div className="navbar-actions">
-          <button type="button" className="navbar-add-button" onClick={() => setShowQuickAddSheet(true)}><span>+</span> {t("addEntry")}</button>
+          <button type="button" className="navbar-add-button" onClick={focusDesktopEntry}><span>+</span> {t("addEntry")}</button>
           <button type="button" className="navbar-language-button" onClick={() => updateLanguagePreference(language === "te" ? "en" : "te")} aria-label={t("switchLanguage")}>
             <span className={`language-choice${language === "en" ? " active" : ""}`}>EN</span>
             <span aria-hidden="true">/</span>
@@ -4047,6 +2623,15 @@ function App() {
                   <button onClick={updateProfileName} style={{ padding: "13px", background: "linear-gradient(135deg, #2563eb, #4f46e5)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
                     <Check size={18} /> {t("saveName")}
                   </button>
+                  {ADMIN_EMAIL && String(userProfile.email || "").trim().toLowerCase() === ADMIN_EMAIL && (
+                    <button
+                      type="button"
+                      className="profile-admin-button"
+                      onClick={() => { setShowProfileModal(false); setIsAdminView(true); }}
+                    >
+                      ⚙️ Admin Command Center
+                    </button>
+                  )}
                   <div>
                     <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>{t("language")}</label>
                     <select className="input-field" value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)}>
@@ -4063,6 +2648,21 @@ function App() {
                     <button onClick={toggleAnimations} style={{ padding: "7px 14px", background: animationsEnabled ? "#10b981" : "#94a3b8", color: "white", border: "none", borderRadius: "999px", fontWeight: "800", cursor: "pointer", fontSize: "12px" }}>
                       {animationsEnabled ? "ON" : "OFF"}
                     </button>
+                  </div>
+
+                  <div className="performance-setting">
+                    <label htmlFor="device-performance-mode">{t("devicePerformance")}</label>
+                    <select id="device-performance-mode" className="input-field" value={performancePreference} onChange={changePerformancePreference}>
+                      <option value="auto">{t("performanceAuto")}</option>
+                      <option value="smooth">{t("performanceSmooth")}</option>
+                      <option value="lite">{t("performanceLite")}</option>
+                    </select>
+                    <p>
+                      {t("activePerformance").replace(
+                        "{mode}",
+                        performanceTier === "lite" ? t("performanceLite") : t("performanceSmooth")
+                      )}
+                    </p>
                   </div>
 
                   <button onClick={logout} style={{ padding: "13px", background: "#fef2f2", color: "#dc2626", border: "1px solid #fecaca", borderRadius: "12px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
@@ -4245,19 +2845,18 @@ function App() {
             <CurrencyVault
               balance={balance}
               hideBalance={hideBalance}
-              animationsEnabled={animationsEnabled}
               language={language}
+              performanceTier={performanceTier}
               onTogglePrivacy={togglePrivacyMode}
-              onToggleAnimations={toggleAnimations}
             />
 
-            {!pushEnabled && (
-              <div style={{ background: "linear-gradient(135deg, rgba(37,99,235,0.88), rgba(49,46,129,0.92))", backdropFilter: "blur(16px)", borderRadius: "20px", padding: "16px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", color: "white", flexWrap: "wrap", gap: "12px", border: "1px solid rgba(255,255,255,0.24)" }}>
-                <div>
+            {!pushEnabled && !reminderBannerDismissed && (
+              <div className="reminder-banner" style={{ background: "linear-gradient(135deg, rgba(37,99,235,0.88), rgba(49,46,129,0.92))", backdropFilter: "blur(16px)", borderRadius: "20px", padding: "16px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", color: "white", flexWrap: "wrap", gap: "12px", border: "1px solid rgba(255,255,255,0.24)" }}>
+                <div className="reminder-banner-copy">
                   <h3 style={{ margin: "0 0 4px 0", fontSize: "15px", display: "flex", alignItems: "center", gap: "8px" }}><Bell size={17} color="#fde047" /> {t("smartReminders")}</h3>
-                  <p style={{ margin: 0, fontSize: "12.5px", color: "#dbeafe" }}>{t("reminderDescription")}</p>
+                  <p className="reminder-banner-description" style={{ margin: 0, fontSize: "12.5px", color: "#dbeafe" }}>{t("reminderDescription")}</p>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <div className="reminder-banner-controls" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <select value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)} style={{ padding: "8px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", fontSize: "13px", fontWeight: "700", background: "rgba(0,0,0,0.25)", color: "white" }}>
                     <option value="en" style={{ color: "black" }}>English</option>
                     <option value="te" style={{ color: "black" }}>తెలుగు</option>
@@ -4266,6 +2865,9 @@ function App() {
                     {isProcessingPush ? "⏳..." : t("enable")}
                   </button>
                 </div>
+                <button type="button" className="reminder-banner-close" onClick={dismissReminderBanner} aria-label={t("close")} title={t("close")}>
+                  <X size={15} />
+                </button>
               </div>
             )}
 
@@ -4276,24 +2878,7 @@ function App() {
               <div className="metric-card" style={{ background: balance >= 0 ? "rgba(240,253,244,0.82)" : "rgba(254,242,242,0.82)" }}><div className="metric-title">{t("balance").toUpperCase()}</div><div className="metric-value" style={{ color: balance >= 0 ? "#2563eb" : "#dc2626" }}>{balance < 0 && !hideBalance ? `-₹${Math.abs(balance).toLocaleString("en-IN")}` : fmtMoney(balance)}</div></div>
             </div>
 
-            {smartMsg && (
-              <div className="glass-card" style={{ padding: "12px", marginBottom: "18px" }}>
-                <div className={insightClass}>
-                  <h4 style={{ margin: "0 0 6px 0", fontSize: "14.5px" }}>💡 {t("insights")}</h4>
-                  <div style={{ lineHeight: "1.55", fontSize: "13.5px", fontWeight: "600" }}>{language === "te" ? smartMsgTe : smartMsg}</div>
-                  <div className="insight-progress">
-                    <div className="insight-progress-labels">
-                      <span>{t("spendVsSave")}</span>
-                      <span>{t("spent")} {spendPercent}% · {t("saved")} {savePercent}%</span>
-                    </div>
-                    <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spendPercent}%, ${t("saved")} ${savePercent}%`}>
-                      <span className="insight-progress-spend" style={{ width: `${spendPercent}%` }} />
-                      <span className="insight-progress-save" style={{ width: `${savePercent}%` }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            {renderInsightPanel("insights")}
 
             <div className="action-grid">
               <div ref={formRef} className="glass-card desktop-quick-add">
@@ -4322,12 +2907,20 @@ function App() {
                   success={txSuccessMsg}
                   onSubmit={handleSubmit}
                   onCancel={cancelEdit}
+                  amountInputId="desktop-entry-amount"
                 />
               </div>
 
               <div className="glass-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
-                  <h3 style={{ margin: 0, fontSize: "18px" }}>🕒 {t("recentActivity")}</h3>
+                  <div className="recent-activity-heading">
+                    <h3 style={{ margin: 0, fontSize: "18px" }}>🕒 {t("recentActivity")}</h3>
+                    <span className="recent-activity-count">
+                      {t("homeRecentCount")
+                        .replace("{shown}", String(Math.min(3, allTransactions.length)))
+                        .replace("{total}", String(allTransactions.length))}
+                    </span>
+                  </div>
                   <button onClick={() => setActiveTab("history")} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "7px 14px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>
                     {t("viewAll")} ({allTransactions.length}) <ArrowRight size={14} />
                   </button>
@@ -4335,7 +2928,7 @@ function App() {
                 {allTransactions.length === 0 ? (
                   <p style={{ textAlign: "center", padding: "32px 12px", color: "#64748b", fontWeight: "600" }}>{t("emptyHistory")}</p>
                 ) : (
-                  <div>{allTransactions.slice(0, 5).map(renderTransactionRow)}</div>
+                  <div>{allTransactions.slice(0, 3).map(renderTransactionRow)}</div>
                 )}
               </div>
             </div>
@@ -4414,14 +3007,33 @@ function App() {
             </div>
 
             <div className="glass-card">
-              <div className="scrollable-history" style={{ maxHeight: showAllHistory ? "600px" : "auto", overflowY: "auto" }}>
-                {transactions.length === 0 ? <p style={{ color: "#64748b", textAlign: "center", padding: "30px 0" }}>{t("noTransactions")}</p> : (showAllHistory ? transactions : transactions.slice(0, 12)).map(renderTransactionRow)}
+              <p className="history-live-count">
+                {t("historyCount")
+                  .replace("{shown}", String(Math.min(visibleHistoryCount, transactions.length)))
+                  .replace("{total}", String(transactions.length))}
+              </p>
+              <div className="scrollable-history">
+                {transactions.length === 0
+                  ? <p style={{ color: "#64748b", textAlign: "center", padding: "30px 0" }}>{t("noTransactions")}</p>
+                  : transactions.slice(0, visibleHistoryCount).map(renderTransactionRow)}
               </div>
-              {transactions.length > 12 && (
-                <div style={{ textAlign: "center", marginTop: "14px" }}>
-                  <button onClick={() => setShowAllHistory(!showAllHistory)} style={{ background: "#fff", border: "1px solid #cbd5e1", padding: "10px 20px", borderRadius: "999px", color: "#2563eb", fontWeight: "800", cursor: "pointer", fontSize: "13px" }}>
-                    {showAllHistory ? `${t("showLess")} ↑` : `${t("showAll")} ${transactions.length} ${t("transactionHistory")} ↓`}
-                  </button>
+              {(visibleHistoryCount > 5 || transactions.length > visibleHistoryCount) && (
+                <div className="history-pagination">
+                  {visibleHistoryCount > 5 && (
+                    <button type="button" onClick={() => setVisibleHistoryCount(5)}>
+                      {t("showFirstFive")}
+                    </button>
+                  )}
+                  {transactions.length > visibleHistoryCount && (
+                    <>
+                      <button type="button" onClick={() => setVisibleHistoryCount((count) => Math.min(count + 5, transactions.length))}>
+                        {t("showFiveMore").replace("{remaining}", String(transactions.length - visibleHistoryCount))}
+                      </button>
+                      <button type="button" onClick={() => setVisibleHistoryCount(transactions.length)}>
+                        {t("showAllTransactions").replace("{total}", String(transactions.length))}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -4432,24 +3044,7 @@ function App() {
         {activeTab === "analytics" && (
           <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📊 {t("financialAnalytics")}</h2>
-            {smartMsg && (
-              <div className="glass-card" style={{ padding: "12px" }}>
-                <div className={insightClass}>
-                  <h4 style={{ margin: "0 0 6px 0" }}>💡 {t("smartSummary")}</h4>
-                  <div style={{ fontSize: "13.5px", fontWeight: "600" }}>{language === "te" ? smartMsgTe : smartMsg}</div>
-                  <div className="insight-progress">
-                    <div className="insight-progress-labels">
-                      <span>{t("spendVsSave")}</span>
-                      <span>{t("spent")} {spendPercent}% · {t("saved")} {savePercent}%</span>
-                    </div>
-                    <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spendPercent}%, ${t("saved")} ${savePercent}%`}>
-                      <span className="insight-progress-spend" style={{ width: `${spendPercent}%` }} />
-                      <span className="insight-progress-save" style={{ width: `${savePercent}%` }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            {renderInsightPanel("smartSummary")}
             <div className="charts-grid">
               <div className="glass-card">
                 <h3 style={{ textAlign: "center", marginTop: 0 }}>{t("distributionOverview")}</h3>

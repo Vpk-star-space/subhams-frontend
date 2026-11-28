@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Mic, Volume2, VolumeX, X } from "lucide-react";
 import {
   amountInWords,
+  getVoiceEntrySpeech,
   getVoiceAssistantContent,
   routeVoiceAssistantIntent,
   toISTDateKey,
@@ -16,6 +17,18 @@ const ENTRY_TYPES = [
   { value: "pending", color: "#92400e" },
 ];
 
+const ENTRY_CATEGORIES = [
+  { value: "Food", key: "food" },
+  { value: "Grocery", key: "grocery" },
+  { value: "Petrol", key: "petrol" },
+  { value: "Recharge", key: "recharge" },
+  { value: "Bills", key: "bills" },
+  { value: "Salary", key: "salary" },
+  { value: "Farm/Work", key: "farmWork" },
+  { value: "Health", key: "health" },
+  { value: "Other", key: "other" },
+];
+
 const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy = false }) => {
   const [voiceLanguage, setVoiceLanguage] = useState(language);
   const [isListening, setIsListening] = useState(false);
@@ -25,6 +38,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
   const [intent, setIntent] = useState("idle");
   const [error, setError] = useState("");
   const [entryType, setEntryType] = useState("");
+  const [typeInferred, setTypeInferred] = useState(false);
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Other");
   const [date, setDate] = useState(toISTDateKey());
@@ -46,6 +60,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     setIntent("idle");
     setError("");
     setEntryType("");
+    setTypeInferred(false);
     setAmount("");
     setCategory("Other");
     setDate(toISTDateKey());
@@ -59,6 +74,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
       if (recognitionRef.current) {
         recognitionRef.current.onend = null;
         recognitionRef.current.onresult = null;
@@ -75,7 +91,7 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
 
   const speak = (text) => {
     if (isMuted || typeof window === "undefined" || !window.speechSynthesis ||
-        typeof window.SpeechSynthesisUtterance !== "function") return;
+        typeof window.SpeechSynthesisUtterance !== "function") return false;
     try {
       const activeLanguage = voiceLanguageRef.current;
       const locale = activeLanguage === "te" ? "te-IN" : "en-IN";
@@ -87,14 +103,17 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
       if (matchingVoice) utterance.voice = matchingVoice;
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
+      return true;
     } catch (speechError) {
       console.error("Could not speak the voice assistant response.", speechError);
       setError(t("voiceMicError"));
+      return false;
     }
   };
 
   const clearEntryDraft = () => {
     setEntryType("");
+    setTypeInferred(false);
     setAmount("");
     setCategory("Other");
     setDate(toISTDateKey());
@@ -131,13 +150,34 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
       speak(activeContent.privacySummary);
       return;
     }
+    if (nextIntent === "about") {
+      clearEntryDraft();
+      speak(activeContent.aboutSummary);
+      return;
+    }
+    if (nextIntent === "unknown") {
+      clearEntryDraft();
+      speak(translate(activeLanguage, "voiceUnknown"));
+      return;
+    }
 
     const parsed = parseVoiceTransaction(transcript, activeLanguage);
     setEntryType(parsed.type || "");
+    setTypeInferred(Boolean(parsed.typeInferred));
     setAmount(parsed.amount > 0 ? String(parsed.amount) : "");
     setCategory(parsed.category || "Other");
     setDate(parsed.date || toISTDateKey());
     setRemark(parsed.remark || "");
+    if (!parsed.amount) {
+      speak(translate(activeLanguage, "voiceMissingAmount"));
+    } else if (!parsed.type) {
+      speak(translate(activeLanguage, "voiceMissingType"));
+    } else {
+      speak(getVoiceEntrySpeech({
+        ...parsed,
+        date: parsed.date || toISTDateKey(),
+      }, activeLanguage));
+    }
   };
 
   const stopListening = () => {
@@ -172,11 +212,21 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     recognitionRef.current = recognition;
     recognition.lang = voiceLanguageRef.current === "te" ? "te-IN" : "en-IN";
     recognition.continuous = false;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.maxAlternatives = 1;
     recognition.onresult = (event) => {
-      const transcript = String(event.results?.[0]?.[0]?.transcript || "").trim();
-      processTranscript(transcript);
+      let finalTranscript = "";
+      let interimTranscript = "";
+      for (let index = 0; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        const transcript = String(result?.[0]?.transcript || "");
+        if (result.isFinal) finalTranscript += transcript;
+        else interimTranscript += transcript;
+      }
+      const liveTranscript = `${finalTranscript} ${interimTranscript}`.trim();
+      setHeardText(liveTranscript);
+      setInputText(liveTranscript);
+      if (finalTranscript.trim()) processTranscript(finalTranscript.trim());
     };
     recognition.onerror = (event) => {
       console.error("Voice assistant recognition failed.", event.error);
@@ -202,9 +252,24 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
   };
 
   const selectVoiceLanguage = (nextLanguage) => {
+    const shouldRestart = Boolean(recognitionRef.current);
+    if (recognitionRef.current) {
+      const previousRecognition = recognitionRef.current;
+      recognitionRef.current = null;
+      previousRecognition.onend = null;
+      previousRecognition.onresult = null;
+      previousRecognition.onerror = null;
+      try {
+        previousRecognition.abort();
+      } catch (stopError) {
+        console.error("Could not switch voice recognition language.", stopError);
+        setError(t("voiceMicError"));
+      }
+      setIsListening(false);
+    }
     voiceLanguageRef.current = nextLanguage;
     setVoiceLanguage(nextLanguage);
-    if (recognitionRef.current) recognitionRef.current.lang = nextLanguage === "te" ? "te-IN" : "en-IN";
+    if (shouldRestart) window.setTimeout(startListening, 0);
   };
 
   const showStarter = (starter) => {
@@ -224,20 +289,31 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
     const title = remark && (normalizedCategory === "Other" || entryType === "pending")
       ? remark
       : translateCategory(voiceLanguage, normalizedCategory);
-    const saved = await onSaveEntry(entryType, {
-      title,
-      amount: Number(amount),
-      category: normalizedCategory,
-      date: date || toISTDateKey(),
-      remark: remark.trim().slice(0, 80),
-      forceCreate: true,
-    });
-    if (saved) {
+    let saved;
+    try {
+      saved = await onSaveEntry(entryType, {
+        title,
+        amount: Number(amount),
+        category: normalizedCategory,
+        date: date || toISTDateKey(),
+        remark: remark.trim().slice(0, 80),
+        forceCreate: true,
+      });
+    } catch (saveError) {
+      console.error("Could not save the voice entry.", saveError);
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
+      speak(t("voiceSaveFailed"));
+      return;
+    }
+    if (saved?.ok) {
       clearEntryDraft();
       setInputText("");
       setHeardText("");
-      setIntent("idle");
-      onClose();
+      setIntent("saved");
+      speak(t("voiceSaveSuccess"));
+    } else {
+      setError(saved?.error || t("voiceSaveFailed"));
+      speak(t("voiceSaveFailed"));
     }
   };
 
@@ -288,7 +364,6 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
             <div>{heardText || "—"}</div>
           </div>
 
-          {intent === "idle" && <p className="voice-modal-prompt">{t("voiceAskPrompt")}</p>}
           {intent === "unknown" && <p className="voice-modal-response">{t("voiceUnknown")}</p>}
           {intent === "greeting" && (
             <section className="voice-modal-info-card">
@@ -309,9 +384,23 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
               <ul>{content.privacy.map((promise) => <li key={promise}>{promise}</li>)}</ul>
             </section>
           )}
+          {intent === "about" && (
+            <section className="voice-modal-info-card">
+              <h3>{t("voiceAboutTitle")}</h3>
+              <p>{content.aboutBefore} <strong>{content.founderName}</strong>{content.aboutAfter}</p>
+            </section>
+          )}
+          {intent === "saved" && (
+            <section className="voice-modal-info-card" role="status">
+              <h3>{t("voiceSaveSuccess")}</h3>
+            </section>
+          )}
           {intent === "transaction" && (
             <section className="voice-modal-entry">
-              <h3>{t("voicePreviewTitle")}</h3>
+              <h3>
+                {t("voicePreviewTitle")}
+                {typeInferred && <span className="voice-type-inferred">{t("voiceTypeInferred")}</span>}
+              </h3>
               {(!Number(amount) || !entryType) && (
                 <div className="voice-modal-fault" role="status">
                   {!Number(amount) && <p>{t("voiceMissingAmount")}</p>}
@@ -331,7 +420,10 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
                     className={entryType === option.value ? "active" : ""}
                     style={{ "--voice-type-color": option.color }}
                     aria-pressed={entryType === option.value}
-                    onClick={() => setEntryType(option.value)}
+                    onClick={() => {
+                      setEntryType(option.value);
+                      setTypeInferred(false);
+                    }}
                   >
                     {t(option.value)}
                   </button>
@@ -343,8 +435,18 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
                   <span className="voice-modal-amount-input"><b>₹</b><input type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></span>
                   {Number(amount) > 0 && <small>{amountInWords(amount, voiceLanguage)}</small>}
                 </label>
-                <div><span>{t("voiceCategory")}</span><b>{translateCategory(voiceLanguage, category)}</b></div>
-                <div><span>{t("voiceDate")}</span><b>{date || "—"}</b></div>
+                <label>
+                  <span>{t("voiceCategory")}</span>
+                  <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                    {ENTRY_CATEGORIES.map((option) => (
+                      <option key={option.value} value={option.value}>{translateCategory(voiceLanguage, option.value)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>{t("voiceDate")}</span>
+                  <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+                </label>
                 <label className="voice-modal-note">
                   <span>{t("voiceNote")}</span>
                   <input value={remark} maxLength={80} onChange={(event) => setRemark(event.target.value)} placeholder={t("shortNoteOptional")} />
@@ -377,59 +479,6 @@ const VoiceAssistantModal = ({ open, onClose, language = "en", onSaveEntry, busy
           </button>
         </footer>
       </section>
-      <style>{`
-        .voice-modal-backdrop { position:fixed; inset:0; z-index:14000; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(15,23,42,.48); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
-        .voice-modal { display:flex; width:min(100%,560px); max-height:min(90dvh,820px); flex-direction:column; overflow:hidden; border:1.5px solid rgba(255,255,255,.96); border-radius:24px; background:linear-gradient(145deg,rgba(255,255,255,.97),rgba(239,246,255,.93)); color:#0f172a; box-shadow:0 24px 70px rgba(15,23,42,.28),inset 0 1.5px 0 #fff; }
-        .voice-modal-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:18px 20px 11px; }
-        .voice-modal-header h2 { margin:0; font-size:19px; font-weight:950; }
-        .voice-modal-header p { margin:5px 0 0; color:#475569; font-size:11px; font-weight:750; line-height:1.45; }
-        .voice-modal-close { display:grid; width:34px; height:34px; flex:0 0 34px; place-items:center; border:1px solid #e2e8f0; border-radius:50%; background:rgba(255,255,255,.88); color:#334155; cursor:pointer; }
-        .voice-modal-language { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:0 20px 11px; }
-        .voice-modal-language button { min-height:36px; border:1px solid #dbe3ee; border-radius:11px; background:rgba(255,255,255,.72); color:#334155; font-size:12px; font-weight:850; cursor:pointer; }
-        .voice-modal-language button.active { border-color:#93c5fd; background:#dbeafe; color:#1e40af; }
-        .voice-modal-scroll { display:flex; flex-direction:column; gap:10px; padding:0 20px 14px; overflow-y:auto; overscroll-behavior:contain; }
-        .voice-modal-speak { display:flex; min-height:42px; align-items:center; justify-content:center; gap:8px; border:1px solid rgba(255,255,255,.98); border-radius:13px; background:linear-gradient(135deg,#dbeafe,#ede9fe); color:#1e3a8a; font-size:13px; font-weight:900; box-shadow:inset 0 1px 0 #fff,0 6px 15px rgba(37,99,235,.1); cursor:pointer; }
-        .voice-modal-speak:disabled { opacity:.62; cursor:wait; }
-        .voice-modal-listening { margin:0; color:#475569; font-size:11px; text-align:center; }
-        .voice-modal-unsupported,.voice-modal-prompt,.voice-modal-response { margin:0; color:#475569; font-size:12px; line-height:1.5; }
-        .voice-modal-input-row { display:flex; gap:7px; }
-        .voice-modal-input-row input,.voice-modal-note input { min-width:0; min-height:40px; padding:9px 11px; border:1px solid #dbe3ee; border-radius:11px; outline:none; background:rgba(255,255,255,.84); color:#0f172a; font-size:12px; }
-        .voice-modal-input-row input { flex:1; }
-        .voice-modal-input-row button { padding:0 11px; border:1px solid #dbeafe; border-radius:11px; background:#eff6ff; color:#1e40af; font-size:10px; font-weight:850; cursor:pointer; }
-        .voice-modal-said { padding:9px 11px; border:1px solid rgba(255,255,255,.98); border-radius:13px; background:rgba(255,255,255,.72); }
-        .voice-modal-said strong { display:block; margin-bottom:3px; color:#475569; font-size:10px; }
-        .voice-modal-said div { min-height:18px; color:#0f172a; font-size:12px; font-weight:750; overflow-wrap:anywhere; }
-        .voice-modal-info-card,.voice-modal-entry { padding:12px; border:1px solid rgba(255,255,255,.98); border-radius:15px; background:linear-gradient(145deg,rgba(255,255,255,.9),rgba(219,234,254,.48)); box-shadow:inset 0 1px 0 #fff; }
-        .voice-modal-info-card h3,.voice-modal-entry h3 { margin:0 0 8px; color:#0f172a; font-size:13px; font-weight:950; }
-        .voice-modal-info-card ul { display:grid; gap:7px; margin:0; padding-left:19px; color:#334155; font-size:11px; line-height:1.45; }
-        .voice-modal-info-card li::marker { color:#2563eb; }
-        .voice-modal-privacy li::marker { color:#059669; }
-        .voice-modal-fault { display:grid; gap:4px; margin-bottom:9px; padding:8px 10px; border:1px solid #fde68a; border-radius:11px; background:#fffbeb; color:#854d0e; font-size:10px; font-weight:800; line-height:1.4; }
-        .voice-modal-fault p { margin:0; }
-        .voice-modal-types { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:9px; }
-        .voice-modal-types button { min-width:0; min-height:37px; border:1px solid #dbe3ee; border-radius:10px; background:rgba(255,255,255,.8); color:#334155; font-size:11px; font-weight:900; cursor:pointer; }
-        .voice-modal-types button.active { border-color:var(--voice-type-color); background:var(--voice-type-color); color:white; }
-        .voice-modal-preview-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
-        .voice-modal-preview-grid > div,.voice-modal-preview-grid > label { display:flex; min-width:0; flex-direction:column; gap:4px; padding:8px; border:1px solid rgba(255,255,255,.95); border-radius:10px; background:rgba(255,255,255,.62); }
-        .voice-modal-preview-grid > div > span,.voice-modal-preview-grid > label > span:first-child { color:#64748b; font-size:9px; font-weight:800; }
-        .voice-modal-preview-grid > div > b { color:#0f172a; font-size:11px; overflow-wrap:anywhere; }
-        .voice-modal-amount-input { display:flex; align-items:center; gap:4px; }
-        .voice-modal-amount-input b { color:#334155; }
-        .voice-modal-amount-input input { width:100%; min-width:0; height:28px; padding:4px 6px; border:1px solid #dbe3ee; border-radius:7px; background:#fff; color:#0f172a; font-size:12px; font-weight:850; }
-        .voice-modal-preview-grid small { color:#475569; font-size:9px; line-height:1.35; }
-        .voice-modal-note { grid-column:1 / -1; }
-        .voice-modal-entry-actions { display:grid; grid-template-columns:1.2fr 1fr; gap:7px; margin-top:9px; }
-        .voice-modal-entry-actions button { min-height:39px; padding:6px; border:1px solid rgba(255,255,255,.96); border-radius:11px; font-size:11px; font-weight:900; cursor:pointer; }
-        .voice-modal-entry-actions button:disabled { opacity:.55; cursor:not-allowed; }
-        .voice-modal-confirm { background:linear-gradient(135deg,#059669,#047857); color:white; }
-        .voice-modal-retry { background:rgba(255,255,255,.84); color:#334155; }
-        .voice-modal-error { margin:0; color:#991b1b; font-size:11px; font-weight:800; line-height:1.4; }
-        .voice-modal-footer { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:11px 20px 16px; border-top:1px solid rgba(148,163,184,.18); background:rgba(248,250,252,.55); }
-        .voice-modal-footer button { min-width:0; min-height:35px; padding:5px; border:1px solid rgba(255,255,255,.96); border-radius:10px; background:rgba(255,255,255,.78); color:#334155; font-size:9px; font-weight:850; line-height:1.25; cursor:pointer; }
-        .voice-modal-footer .voice-modal-mute { display:flex; grid-column:1 / -1; align-items:center; justify-content:center; gap:6px; color:#475569; }
-        @media (max-width:768px) { .voice-modal-backdrop { align-items:flex-end; padding:0; } .voice-modal { width:100%; max-height:92dvh; border-radius:22px 22px 0 0; padding-bottom:env(safe-area-inset-bottom); } }
-        @media (max-width:380px) { .voice-modal-header,.voice-modal-language,.voice-modal-scroll,.voice-modal-footer { padding-left:14px; padding-right:14px; } .voice-modal-footer button { font-size:8px; } }
-      `}</style>
     </div>
   );
 };

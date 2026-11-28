@@ -1,6 +1,18 @@
 import React, { useMemo, useState } from "react";
-import { Eye, EyeOff, Sparkles, Wallet, Zap, ZapOff } from "lucide-react";
+import { Eye, EyeOff, Leaf, Minus, Plus, Sparkles, Wallet } from "lucide-react";
 import { amountInWords, translate } from "../utils/i18n";
+
+const VAULT_TRAY_STORAGE_KEY = "pmms_vault_tray_open";
+
+const readVaultTrayOpen = () => {
+  try {
+    const saved = localStorage.getItem(VAULT_TRAY_STORAGE_KEY);
+    return saved === null ? true : saved === "true";
+  } catch (error) {
+    console.warn("Could not read the currency vault display preference.", error);
+    return true;
+  }
+};
 
 const NOTES = [
   { value: 500, label: "₹500", color: "linear-gradient(135deg,#64748b,#52525b 58%,#3f6212)", motif: "Red Fort" },
@@ -28,12 +40,13 @@ const breakdownFor = (balance) => {
 export default function CurrencyVault({
   balance,
   hideBalance,
-  animationsEnabled,
   language = "en",
+  performanceTier = "smooth",
   onTogglePrivacy,
-  onToggleAnimations,
 }) {
   const [selectedValue, setSelectedValue] = useState(null);
+  const [vaultTrayOpen, setVaultTrayOpen] = useState(readVaultTrayOpen);
+  const [showPerformanceInfo, setShowPerformanceInfo] = useState(false);
   const t = (key) => translate(language, key);
   const denominations = useMemo(() => breakdownFor(balance), [balance]);
   const selected = denominations.find((item) => item.value === selectedValue);
@@ -47,32 +60,76 @@ export default function CurrencyVault({
   const chooseDenomination = (denomination) => setSelectedValue((current) =>
     current === denomination.value ? null : denomination.value
   );
+  const toggleVaultTray = () => {
+    setVaultTrayOpen((open) => {
+      const nextOpen = !open;
+      try {
+        localStorage.setItem(VAULT_TRAY_STORAGE_KEY, String(nextOpen));
+      } catch (error) {
+        console.warn("Could not save the currency vault display preference.", error);
+      }
+      return nextOpen;
+    });
+  };
 
   return (
     <section className="glass-card currency-vault" aria-label={t("currencyVault")}>
-      <div className="vault-grid">
+      <div className={`vault-grid${vaultTrayOpen ? "" : " vault-grid-collapsed"}`}>
         <div className="vault-summary">
           <div className="vault-heading-row">
             <div className="vault-status"><Sparkles size={14} /> {status}</div>
+            <div className="vault-heading-actions">
+              <button
+                type="button"
+                className="performance-leaf-badge"
+                aria-expanded={showPerformanceInfo}
+                aria-describedby={showPerformanceInfo ? "vault-performance-tooltip" : undefined}
+                onClick={() => setShowPerformanceInfo((visible) => !visible)}
+              >
+                <Leaf size={13} aria-hidden="true" />
+                {t(performanceTier === "lite" ? "performanceBadgeLite" : "performanceBadgeSmooth")}
+              </button>
+              {showPerformanceInfo && (
+                <div className="performance-leaf-tooltip" id="vault-performance-tooltip" role="tooltip">
+                  {t("performanceTooltip")}
+                </div>
+              )}
+              <button
+                type="button"
+                className="vault-tray-toggle"
+                onClick={toggleVaultTray}
+                aria-expanded={vaultTrayOpen}
+                aria-label={t(vaultTrayOpen ? "hideVaultTray" : "showVaultTray")}
+                title={t(vaultTrayOpen ? "hideVaultTray" : "showVaultTray")}
+              >
+                {vaultTrayOpen ? <Minus size={16} /> : <Plus size={16} />}
+              </button>
+            </div>
           </div>
           <div className="vault-label">{t("liveBalance")}</div>
-          <div className="vault-balance">{hideBalance ? "₹ ••••••" : `${value < 0 ? "-₹" : "₹"}${Math.abs(value).toLocaleString("en-IN")}`}</div>
+          <div className="vault-balance-row">
+            <div className="vault-balance">{hideBalance ? "₹ ••••••" : `${value < 0 ? "-₹" : "₹"}${Math.abs(value).toLocaleString("en-IN")}`}</div>
+            <button
+              type="button"
+              className="vault-privacy-button"
+              onClick={onTogglePrivacy}
+              title={hideBalance ? t("showBalance") : t("hideBalance")}
+              aria-label={hideBalance ? t("showBalance") : t("hideBalance")}
+            >
+              {hideBalance ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
           <div className="vault-words" aria-live="polite">
             {hideBalance ? t("balanceHidden") : amountInWords(value, language)}
           </div>
-          <div className="vault-controls">
-            <button type="button" className="glass-chip" onClick={onTogglePrivacy} title={t("privacyToggle")}>
-              {hideBalance ? <EyeOff size={15} /> : <Eye size={15} />}
-              <span>{hideBalance ? t("hidden") : t("visible")}</span>
-            </button>
-            <button type="button" className="glass-chip" onClick={onToggleAnimations} title={t("toggleAnimations")}>
-              {animationsEnabled ? <Zap size={15} /> : <ZapOff size={15} />}
-              <span>{animationsEnabled ? t("animationsOn") : t("animationsOff")}</span>
-            </button>
-          </div>
         </div>
 
-        <div className="vault-tray">
+        <div
+          className={`vault-tray-shell${vaultTrayOpen ? "" : " collapsed"}`}
+          aria-hidden={!vaultTrayOpen}
+          inert={!vaultTrayOpen}
+        >
+          <div className="vault-tray">
           {hideBalance ? (
             <div className="vault-empty">{t("privacyModeOn")}</div>
           ) : value <= 0 ? (
@@ -111,6 +168,7 @@ export default function CurrencyVault({
               </div>
             </>
           )}
+          </div>
         </div>
       </div>
     </section>

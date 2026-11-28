@@ -48,10 +48,27 @@ describe("parseVoiceTransaction", () => {
     expect(parseVoiceTransaction("received two thousand five hundred salary", "en").amount).toBe(2500);
     expect(parseVoiceTransaction("రెండు వందలు పెట్రోల్ నిన్న", "te")).toMatchObject({
       amount: 200,
-      type: null,
+      type: "expense",
+      typeInferred: true,
       category: "Petrol",
       date: yesterdayKey(),
       remark: "",
+    });
+  });
+
+  it("suggests the expense type for a category and amount when speech omits the type", () => {
+    expect(parseVoiceTransaction("200 petrol", "en")).toMatchObject({
+      amount: 200,
+      type: "expense",
+      typeInferred: true,
+      category: "Petrol",
+      remark: "",
+    });
+    expect(parseVoiceTransaction("500 కిరాణా", "te")).toMatchObject({
+      amount: 500,
+      type: "expense",
+      typeInferred: true,
+      category: "Grocery",
     });
   });
 
@@ -106,6 +123,35 @@ describe("parseVoiceTransaction", () => {
       category: "Salary",
     }));
     expect(screen.getByRole("button", { name: "Save Entry" })).toBeEnabled();
+  });
+
+  it("does not submit when a category tile is selected", () => {
+    const onSubmit = jest.fn();
+    const setCategory = jest.fn();
+    const setTitle = jest.fn();
+    render(
+      <QuickAddForm
+        language="en"
+        title=""
+        setTitle={setTitle}
+        amount="200"
+        setAmount={jest.fn()}
+        remark=""
+        setRemark={jest.fn()}
+        category="Other"
+        setCategory={setCategory}
+        date={toISTDateKey()}
+        setDate={jest.fn()}
+        type="expense"
+        setType={jest.fn()}
+        onSubmit={onSubmit}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Food" }));
+    expect(setCategory).toHaveBeenCalledWith("Food");
+    expect(setTitle).toHaveBeenCalledWith("Food");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("routes greeting, feature, and privacy questions locally in English and Telugu", () => {
