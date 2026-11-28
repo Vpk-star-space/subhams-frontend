@@ -440,6 +440,43 @@ function App() {
       return next;
     });
   };
+  const toggleSilentMode = async (turnSilent) => {
+    setIsProcessingPush(true);
+    try {
+      const r = await authFetch("/notifications/toggle-silent", {
+        method: "PUT",
+        body: JSON.stringify({ silent: turnSilent }),
+      });
+      if (r.ok) {
+        const updated = { ...userProfile, silent_mode: turnSilent };
+        setUserProfile(updated);
+        localStorage.setItem("pmms_user", JSON.stringify(updated));
+        showToast(turnSilent ? "🔕 Alerts set to Silent." : "🔔 Alert sound restored!", "info");
+      }
+    } catch {
+      showToast(DEVICE_ERROR_MSG, "error");
+    }
+    setIsProcessingPush(false);
+  };
+
+  const disablePushNotifications = async () => {
+    setIsProcessingPush(true);
+    if ("serviceWorker" in navigator && "PushManager" in window) {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) await sub.unsubscribe();
+        setPushEnabled(false);
+        const updated = { ...userProfile, silent_mode: false };
+        setUserProfile(updated);
+        localStorage.setItem("pmms_user", JSON.stringify(updated));
+        showToast("🔕 Smart notifications turned off.", "info");
+      } catch {
+        showToast(DEVICE_ERROR_MSG, "error");
+      }
+    }
+    setIsProcessingPush(false);
+  };
 
   useEffect(() => {
     let active = true;
@@ -518,6 +555,77 @@ function App() {
   const [editName, setEditName] = useState("");
   const [pushEnabled, setPushEnabled] = useState(false);
   const [isProcessingPush, setIsProcessingPush] = useState(false);
+  const checkStandaloneInstalled = () =>
+    typeof window !== "undefined" &&
+    (window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true ||
+      document.referrer.includes("android-app://"));
+
+  const [isAppInstalled, setIsAppInstalled] = useState(checkStandaloneInstalled);
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+  const isLocalhost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+
+  useEffect(() => {
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const handleInstalled = () => {
+      setIsAppInstalled(true);
+      setInstallPromptEvent(null);
+      showToast(
+        langRef.current === "te"
+          ? "✅ యాప్ ఇన్‌స్టాల్ అయింది! ఇప్పుడు నోటిఫికేషన్‌లను అనుమతించవచ్చు."
+          : "✅ App installed! You can now enable push notifications.",
+        "success"
+      );
+    };
+    const mql = window.matchMedia("(display-mode: standalone)");
+    const handleModeChange = (e) => {
+      if (e.matches) setIsAppInstalled(true);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+    window.addEventListener("appinstalled", handleInstalled);
+    if (mql.addEventListener) mql.addEventListener("change", handleModeChange);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.removeEventListener("appinstalled", handleInstalled);
+      if (mql.removeEventListener) mql.removeEventListener("change", handleModeChange);
+    };
+  }, [showToast]);
+
+  const handleInstallApp = async () => {
+    if (installPromptEvent) {
+      installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice.catch(() => ({ outcome: "dismissed" }));
+      if (choice.outcome === "accepted") {
+        setIsAppInstalled(true);
+        setInstallPromptEvent(null);
+      }
+      return;
+    }
+
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+    if (isIos) {
+      showToast(
+        language === "te"
+          ? "📱 Safari లో Share (⬆️) → 'Add to Home Screen' నొక్కి ఇన్‌స్టాల్ చేయండి."
+          : "📱 Tap Share (⬆️) → 'Add to Home Screen' to install Subhams PMMS.",
+        "info"
+      );
+    } else {
+      showToast(
+        language === "te"
+          ? "📱 బ్రౌజర్ మెనూ (⋮) → 'Install App' / 'Add to Home screen' నొక్కండి."
+          : "📱 Open browser menu (⋮) → tap 'Install App' or 'Add to Home screen'.",
+        "info"
+      );
+    }
+  };
 
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -1000,50 +1108,61 @@ function App() {
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
   };
 
-  const setupPushNotifications = async () => {
-    const installed = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true || document.referrer.includes("android-app://");
-    if (!installed) return showToast("📱 Please install Subhams PMMS to your Home Screen first.", "info");
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return showToast("Push notifications are not supported.", "error");
+ const setupPushNotifications = async (allowLocalDev = false) => {
+    const installedNow = isAppInstalled || checkStandaloneInstalled();
+    if (!installedNow && !(allowLocalDev && isLocalhost)) {
+      handleInstallApp();
+      return;
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return showToast("Push notifications are not supported on this browser.", "error");
+    }
+
     setIsProcessingPush(true);
     try {
-      if ((await Notification.requestPermission()) !== "granted") { setIsProcessingPush(false); return showToast("Notification permission denied.", "error"); }
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(PUBLIC_VAPID_KEY) });
-      const r = await authFetch("/notifications/subscribe", { method: "POST", body: JSON.stringify(sub) });
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setIsProcessingPush(false);
+        return showToast(
+          language === "te"
+            ? "నోటిఫికేషన్ అనుమతి నిరాకరించబడింది."
+            : "Notification permission was denied.",
+          "error"
+        );
+      }
+
+      await navigator.serviceWorker.register("/sw.js");
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(PUBLIC_VAPID_KEY),
+        });
+      }
+
+      const r = await authFetch("/notifications/subscribe", {
+        method: "POST",
+        body: JSON.stringify(sub),
+      });
+
       if (r.ok) {
         setPushEnabled(true);
         const updated = { ...userProfile, silent_mode: false };
-        setUserProfile(updated); localStorage.setItem("pmms_user", JSON.stringify(updated));
-        showToast(langRef.current === "te" ? "✅ నోటిఫికేషన్‌లు ప్రారంభించబడ్డాయి!" : "✅ Smart alerts enabled!", "success");
-      } else if (!r.revoked) showToast(DEVICE_ERROR_MSG, "error");
-    } catch { showToast(DEVICE_ERROR_MSG, "error"); }
-    setIsProcessingPush(false);
-  };
-
-  const toggleSilentMode = async (turnSilent) => {
-    setIsProcessingPush(true);
-    try {
-      const r = await authFetch("/notifications/toggle-silent", { method: "PUT", body: JSON.stringify({ silent: turnSilent }) });
-      if (r.ok) {
-        const updated = { ...userProfile, silent_mode: turnSilent };
-        setUserProfile(updated); localStorage.setItem("pmms_user", JSON.stringify(updated));
-        showToast(turnSilent ? "🔕 Alerts set to Silent." : "🔔 Alert sound restored!", "info");
+        setUserProfile(updated);
+        localStorage.setItem("pmms_user", JSON.stringify(updated));
+        showToast(
+          langRef.current === "te"
+            ? "✅ నోటిఫికేషన్‌లు ప్రారంభించబడ్డాయి!"
+            : "✅ Smart alerts enabled!",
+          "success"
+        );
+      } else if (!r.revoked) {
+        showToast(r.data?.error || DEVICE_ERROR_MSG, "error");
       }
-    } catch { showToast(DEVICE_ERROR_MSG, "error"); }
-    setIsProcessingPush(false);
-  };
-
-  const disablePushNotifications = async () => {
-    setIsProcessingPush(true);
-    if ("serviceWorker" in navigator && "PushManager" in window) {
-      try {
-        const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-        if (sub) await sub.unsubscribe();
-        setPushEnabled(false);
-        const updated = { ...userProfile, silent_mode: false };
-        setUserProfile(updated); localStorage.setItem("pmms_user", JSON.stringify(updated));
-        showToast("🔕 Smart notifications turned off.", "info");
-      } catch { showToast(DEVICE_ERROR_MSG, "error"); }
+    } catch (err) {
+      console.error("Push setup failed:", err);
+      showToast(err?.message || DEVICE_ERROR_MSG, "error");
     }
     setIsProcessingPush(false);
   };
@@ -1741,29 +1860,147 @@ function App() {
                 </div>
               )}
 
-              {settingsTab === "alerts" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
-                  <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "15px", border: "1px solid #e2e8f0" }}>
-                    <h3 style={{ margin: "0 0 6px 0", fontSize: "15px" }}>Smart Daily Reminders</h3>
-                    <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>Get 8 PM daily reminders and budget alerts in English or Telugu.</p>
-                    {pushEnabled ? (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", background: userProfile.silent_mode ? "#fef3c7" : "#f0fdf4", padding: "10px 12px", borderRadius: "10px", color: userProfile.silent_mode ? "#b45309" : "#047857", fontWeight: "700", fontSize: "13px" }}>{userProfile.silent_mode ? <><BellOff size={16} /> Silenced 🔕</> : <><BellRing size={16} /> Active (Loud) 🟢</>}</div>
-                        <div style={{ display: "flex", gap: "10px" }}>
-                          <button disabled={isProcessingPush} onClick={() => toggleSilentMode(!userProfile.silent_mode)} style={{ flex: 1, padding: "10px", background: userProfile.silent_mode ? "#10b981" : "#f59e0b", color: "white", border: "none", borderRadius: "10px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>{userProfile.silent_mode ? "Make Loud" : "Mute Sound"}</button>
-                          <button disabled={isProcessingPush} onClick={disablePushNotifications} style={{ flex: 1, padding: "10px", background: "#ef4444", color: "white", border: "none", borderRadius: "10px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>Turn Off</button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button disabled={isProcessingPush} onClick={setupPushNotifications} style={{ width: "100%", padding: "12px", background: "#f59e0b", color: "white", border: "none", borderRadius: "11px", fontWeight: "800", cursor: "pointer" }}>{isProcessingPush ? "Connecting..." : "Enable Push Notifications"}</button>
-                    )}
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", background: "#f8fafc", borderRadius: "15px", border: "1px solid #e2e8f0" }}>
-                    <div><p style={{ margin: 0, fontSize: "14px", fontWeight: "800" }}>Offline Email Reports</p><p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748b" }}>Receive summary emails when inactive</p></div>
-                    <button onClick={() => toggleEmailDigest(!userProfile.email_digest_enabled)} style={{ padding: "7px 16px", background: userProfile.email_digest_enabled !== false ? "#10b981" : "#cbd5e1", color: "white", border: "none", borderRadius: "999px", fontWeight: "800", cursor: "pointer", fontSize: "12px" }}>{userProfile.email_digest_enabled !== false ? "ON" : "OFF"}</button>
-                  </div>
-                </div>
-              )}
+            {settingsTab === "alerts" && (
+  <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+    <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "15px", border: "1px solid #e2e8f0" }}>
+      <h3 style={{ margin: "0 0 6px 0", fontSize: "15px" }}>Smart Daily Reminders</h3>
+      <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>
+        Get 8 PM daily reminders and budget alerts in English or Telugu.
+      </p>
+
+      {pushEnabled ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              background: userProfile.silent_mode ? "#fef3c7" : "#f0fdf4",
+              padding: "10px 12px",
+              borderRadius: "10px",
+              color: userProfile.silent_mode ? "#b45309" : "#047857",
+              fontWeight: "700",
+              fontSize: "13px",
+            }}
+          >
+            {userProfile.silent_mode ? (
+              <><BellOff size={16} /> Silenced 🔕</>
+            ) : (
+              <><BellRing size={16} /> Active (Loud) 🟢</>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: "10px" }}>
+            <button
+              disabled={isProcessingPush}
+              onClick={() => toggleSilentMode(!userProfile.silent_mode)}
+              style={{
+                flex: 1,
+                padding: "10px",
+                background: userProfile.silent_mode ? "#10b981" : "#f59e0b",
+                color: "white",
+                border: "none",
+                borderRadius: "10px",
+                fontWeight: "700",
+                cursor: "pointer",
+                fontSize: "12px",
+              }}
+            >
+              {userProfile.silent_mode ? "Make Loud" : "Mute Sound"}
+            </button>
+            <button
+              disabled={isProcessingPush}
+              onClick={disablePushNotifications}
+              style={{
+                flex: 1,
+                padding: "10px",
+                background: "#ef4444",
+                color: "white",
+                border: "none",
+                borderRadius: "10px",
+                fontWeight: "700",
+                cursor: "pointer",
+                fontSize: "12px",
+              }}
+            >
+              Turn Off
+            </button>
+          </div>
+        </div>
+      ) : isAppInstalled ? (
+        <button
+          disabled={isProcessingPush}
+          onClick={() => setupPushNotifications(false)}
+          style={{
+            width: "100%",
+            padding: "12px",
+            background: "#f59e0b",
+            color: "white",
+            border: "none",
+            borderRadius: "11px",
+            fontWeight: "800",
+            cursor: "pointer",
+          }}
+        >
+          {isProcessingPush ? "Connecting..." : "Allow Push Notifications"}
+        </button>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <button
+            type="button"
+            onClick={handleInstallApp}
+            style={{
+              width: "100%",
+              padding: "12px",
+              background: "#2563eb",
+              color: "white",
+              border: "none",
+              borderRadius: "11px",
+              fontWeight: "800",
+              cursor: "pointer",
+            }}
+          >
+            {language === "te" ? "📲 ముందుగా యాప్ ఇన్‌స్టాల్ చేయండి" : "📲 Install App to Enable Notifications"}
+          </button>
+          <p style={{ fontSize: "12px", color: "#64748b", margin: 0 }}></p>
+        </div>
+      )}
+    </div>
+
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        padding: "14px 16px",
+        background: "#f8fafc",
+        borderRadius: "15px",
+        border: "1px solid #e2e8f0",
+      }}
+    >
+      <div>
+        <p style={{ margin: 0, fontSize: "14px", fontWeight: "800" }}>Offline Email Reports</p>
+        <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748b" }}>
+          Receive summary emails when inactive
+        </p>
+      </div>
+      <button
+        onClick={() => toggleEmailDigest(!userProfile.email_digest_enabled)}
+        style={{
+          padding: "7px 16px",
+          background: userProfile.email_digest_enabled !== false ? "#10b981" : "#cbd5e1",
+          color: "white",
+          border: "none",
+          borderRadius: "999px",
+          fontWeight: "800",
+          cursor: "pointer",
+          fontSize: "12px",
+        }}
+      >
+        {userProfile.email_digest_enabled !== false ? "ON" : "OFF"}
+      </button>
+    </div>
+  </div>
+)}
 
               {settingsTab === "security" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
@@ -1857,17 +2094,46 @@ function App() {
 
             <CurrencyVault balance={balance} hideBalance={hideBalance} language={language} performanceTier={performanceTier} onTogglePrivacy={togglePrivacyMode} />
 
-            {!pushEnabled && !reminderBannerDismissed && (
+           {!pushEnabled && !reminderBannerDismissed && (
               <div className="reminder-banner" style={{ background: "linear-gradient(135deg, rgba(37,99,235,0.92), rgba(49,46,129,0.95))", borderRadius: "20px", padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", color: "white", flexWrap: "wrap", gap: "10px", border: "1px solid rgba(255,255,255,0.22)" }}>
                 <div className="reminder-banner-copy">
-                  <h3 style={{ margin: "0 0 3px 0", fontSize: "14.5px", display: "flex", alignItems: "center", gap: "8px" }}><Bell size={16} color="#fde047" /> {t("smartReminders")}</h3>
-                  <p className="reminder-banner-description" style={{ margin: 0, fontSize: "12px", color: "#dbeafe" }}>{t("reminderDescription")}</p>
+                  <h3 style={{ margin: "0 0 3px 0", fontSize: "14.5px", display: "flex", alignItems: "center", gap: "8px" }}>
+                    {isAppInstalled ? (
+                      <><Bell size={16} color="#fde047" /> {t("smartReminders")}</>
+                    ) : (
+                      <><Smartphone size={16} color="#fde047" /> {language === "te" ? "Subhams PMMS యాప్ ఇన్‌స్టాల్ చేయండి" : "Install Subhams PMMS App"}</>
+                    )}
+                  </h3>
+                  <p className="reminder-banner-description" style={{ margin: 0, fontSize: "12px", color: "#dbeafe" }}>
+                    {isAppInstalled
+                      ? t("reminderDescription")
+                      : language === "te"
+                        ? "రోజువారీ రిమైండర్లు మరియు బడ్జెట్ అలర్ట్స్ కోసం ముందుగా యాప్‌ను ఇన్‌స్టాల్ చేయండి."
+                        : "Install the app to your device first to enable smart daily reminders & budget alerts."}
+                  </p>
                 </div>
+
                 <div className="reminder-banner-controls" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <select value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)} style={{ padding: "7px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", fontSize: "12.5px", fontWeight: "700", background: "rgba(0,0,0,0.25)", color: "white" }}><option value="en" style={{ color: "black" }}>English</option><option value="te" style={{ color: "black" }}>తెలుగు</option></select>
-                  <button disabled={isProcessingPush} onClick={setupPushNotifications} style={{ background: "white", color: "#1e3a8a", border: "none", padding: "8px 14px", borderRadius: "10px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}>{isProcessingPush ? "⏳..." : t("enable")}</button>
+                  {isAppInstalled ? (
+                    <>
+                      <select value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)} style={{ padding: "7px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", fontSize: "12.5px", fontWeight: "700", background: "rgba(0,0,0,0.25)", color: "white" }}>
+                        <option value="en" style={{ color: "black" }}>English</option>
+                        <option value="te" style={{ color: "black" }}>తెలుగు</option>
+                      </select>
+                      <button disabled={isProcessingPush} onClick={() => setupPushNotifications(false)} style={{ background: "white", color: "#1e3a8a", border: "none", padding: "8px 14px", borderRadius: "10px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}>
+                        {isProcessingPush ? "⏳..." : language === "te" ? "అనుమతించు" : "Allow Notify"}
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={handleInstallApp} style={{ background: "#fde047", color: "#0f172a", border: "none", padding: "8px 15px", borderRadius: "10px", fontWeight: "900", fontSize: "12.5px", cursor: "pointer" }}>
+                      {language === "te" ? "📲 యాప్ ఇన్‌స్టాల్ చేయి" : "📲 Install App"}
+                    </button>
+                  )}
                 </div>
-                <button type="button" className="reminder-banner-close" onClick={dismissReminderBanner} aria-label={t("close")} title={t("close")}><X size={15} /></button>
+
+                <button type="button" className="reminder-banner-close" onClick={dismissReminderBanner} aria-label={t("close")} title={t("close")}>
+                  <X size={15} />
+                </button>
               </div>
             )}
 
