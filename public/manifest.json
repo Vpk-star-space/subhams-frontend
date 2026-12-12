@@ -32,5 +32,20 @@
   "scope": "/",
   "display": "standalone",
   "theme_color": "#0a0a0a",
-  "background_color": "#0a0a0a"
+  "background_color": "#0a0a0a",
+  "shortcuts": [
+    {
+      "name": "Quick Add",
+      "short_name": "Quick Add",
+      "description": "Open PMMS to add a transaction",
+      "url": "/?quick-add=1",
+      "icons": [
+        {
+          "src": "/pmms-v3-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }

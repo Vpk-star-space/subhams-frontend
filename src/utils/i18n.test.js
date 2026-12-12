@@ -23,6 +23,8 @@ test("formats timestamps and date-only values as Indian calendar keys", () => {
 
 test("translates rural-entry categories while preserving unknown labels", () => {
   expect(translateCategory("te", "Farm/Work")).toBe("వ్యవసాయం/పని");
+  expect(translateCategory("te", "Amazon")).toBe("అమెజాన్");
+  expect(translateCategory("te", "Flipkart")).toBe("ఫ్లిప్‌కార్ట్");
   expect(translateCategory("te", "Travel")).toBe("Travel");
 });
 

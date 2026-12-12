@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, MessageSquare, X } from "lucide-react";
 import { amountInWords, categoryEmoji, toISTDateKey, translate, translateCategory } from "../utils/i18n";
+import { getPaymentMethodInfo, normalizePaymentMethod, UPI_PROVIDERS } from "../utils/paymentMethod";
+import { getCategoryIcon } from "../utils/categoryVisual";
 
 const CATEGORY_OPTIONS = [
   { value: "Food", icon: "🍲", key: "food" },
   { value: "Grocery", icon: "🛒", key: "grocery" },
+  { value: "Amazon", icon: "🛍️", key: "amazon" },
+  { value: "Flipkart", icon: "🛍️", key: "flipkart" },
   { value: "Petrol", icon: "⛽", key: "petrol" },
   { value: "Recharge", icon: "📱", key: "recharge" },
   { value: "Bills", icon: "🧾", key: "bills" },
@@ -24,8 +28,9 @@ export function QuickAddForm({
   language = "en",
   title,
   setTitle,
-  amount,
-  setAmount,
+  amount: initialAmount,
+  onAmountChange,
+  hideBalance = false,
   remark,
   setRemark,
   category,
@@ -34,16 +39,26 @@ export function QuickAddForm({
   setDate,
   type,
   setType,
+  paymentMethod = "cash",
+  setPaymentMethod = () => {},
   editing = false,
   busy = false,
   error = "",
   success = "",
+  balanceLabel,
   recentEntries = [],
   onSelectRepeat,
   onSubmit,
   onCancel,
   amountInputId,
+  blockSubmitOnSuccess = false,
 }) {
+  const [amount, updateAmount] = useState(initialAmount ?? "");
+  const setAmount = value => {
+    updateAmount(value);
+    onAmountChange?.(value);
+  };
+  useEffect(() => { updateAmount(initialAmount ?? ""); }, [initialAmount]);
   const [showDetails, setShowDetails] = useState(false);
   const [selectedRepeatKey, setSelectedRepeatKey] = useState("");
   const autoFilledTitleRef = useRef("");
@@ -56,7 +71,8 @@ export function QuickAddForm({
 
   const selectCategory = (option) => {
     setCategory(option.value);
-    const currentCategoryLabel = categoryLabel(CATEGORY_OPTIONS.find((item) => item.value === category) || CATEGORY_OPTIONS[8]);
+    if (type === "pending") return;
+    const currentCategoryLabel = categoryLabel(CATEGORY_OPTIONS.find((item) => item.value === category) || CATEGORY_OPTIONS.find(item => item.value === "Other"));
     const previousAutoTitle = autoFilledTitleRef.current || currentCategoryLabel;
     if (!title.trim() || title.trim() === previousAutoTitle) {
       const nextTitle = categoryLabel(option);
@@ -69,8 +85,8 @@ export function QuickAddForm({
 
   return (
     <div className="quick-add-form">
-      {error && <div className="quick-add-message quick-add-error">⚠️ {error}</div>}
-      {success && <div className="quick-add-message quick-add-success">{success}</div>}
+      <div className="quick-fields">
+      {error && <div role="alert" className="quick-add-message quick-add-error">⚠️ {error}</div>}
 
       {!editing && recentEntries.length > 0 && (
         <section className="quick-repeat-section" aria-label={t("quickRepeat")}>
@@ -89,11 +105,12 @@ export function QuickAddForm({
                   type="button"
                   key={repeatKey}
                   disabled={busy}
-                  aria-label={`${t(entry.type)} ${translateCategory(language, entryCategory)} ₹${entry.amount}`}
+                  aria-label={`${t(entry.type)} ${translateCategory(language, entryCategory)} ₹${hideBalance ? "••••" : entry.amount}`}
                   aria-pressed={selectedRepeatKey === repeatKey}
                   className={selectedRepeatKey === repeatKey ? "selected" : ""}
                   onClick={() => {
                     setSelectedRepeatKey(repeatKey);
+                    setAmount(String(entry.amount));
                     onSelectRepeat?.({
                       type: entry.type || "expense",
                       title: entryTitle || entryCategory,
@@ -101,14 +118,15 @@ export function QuickAddForm({
                       category: entryCategory,
                       date: toISTDateKey(),
                       remark: "",
+                      paymentMethod: entry.payment_method || entry.paymentMethod || "cash",
                     });
                   }}
                 >
                   <span className={`quick-repeat-type quick-repeat-type-${entry.type}`}>
                     {entry.type === "income" ? "+" : entry.type === "expense" ? "−" : "⏳"}
                   </span>
-                  <span className="quick-repeat-label">{categoryEmoji(entryCategory)} {translateCategory(language, entryCategory)}{titleSuffix}</span>
-                  <b>₹{Number(entry.amount).toLocaleString("en-IN")}</b>
+                  <span className="quick-repeat-label">{getCategoryIcon(entryCategory) ? <img src={getCategoryIcon(entryCategory)} alt="" width="17" height="17"/> : categoryEmoji(entryCategory)} {translateCategory(language, entryCategory)}{titleSuffix}</span>
+                  <b>₹{hideBalance ? "••••" : Number(entry.amount).toLocaleString("en-IN")}</b>
                 </button>
               );
             })}
@@ -185,6 +203,22 @@ export function QuickAddForm({
         </div>
       </section>
 
+      {type !== "pending" && (
+        <label className="quick-title-field">
+          <span>{t("entryTitlePrompt")}</span>
+          <input
+            className="input-field"
+            type="text"
+            value={title}
+            onChange={(event) => {
+              autoFilledTitleRef.current = "";
+              setTitle(event.target.value);
+            }}
+            placeholder={t("entryTitlePlaceholder")}
+          />
+        </label>
+      )}
+
       <section className="entry-step">
         <div className="entry-step-heading"><span>3</span><strong>{t("tapCategory")}</strong></div>
         <div className="category-tiles">
@@ -197,24 +231,67 @@ export function QuickAddForm({
               aria-pressed={category === option.value}
               disabled={busy}
             >
-              <span aria-hidden="true">{option.icon}</span>
+              {getCategoryIcon(option.value)
+                ? <img className="category-option-icon" src={getCategoryIcon(option.value)} alt="" />
+                : <span aria-hidden="true">{option.icon}</span>}
               <span>{categoryLabel(option)}</span>
             </button>
           ))}
         </div>
       </section>
 
+      {type !== "pending" && (
+        <section className="payment-method-section" aria-label={t("paymentMethod")}>
+          <div className="payment-method-heading">
+            <strong>{t("paymentMethod")}</strong>
+            <span>{t("paymentMethodOptional")}</span>
+          </div>
+          <div className="payment-method-toggle" role="group" aria-label={t("paymentMethod")}>
+            {["cash", "upi"].map((kind) => (
+              <button
+                type="button"
+                key={kind}
+                className={normalizePaymentMethod(paymentMethod).startsWith(kind) ? "active" : ""}
+                aria-pressed={normalizePaymentMethod(paymentMethod).startsWith(kind)}
+                onClick={() => setPaymentMethod(kind === "cash" ? "cash" : "upi:other")}
+                disabled={busy}
+              >
+                {kind === "cash" ? t("cash") : t("upi")}
+              </button>
+            ))}
+          </div>
+          {normalizePaymentMethod(paymentMethod).startsWith("upi:") && (
+            <div className="upi-provider-options" role="group" aria-label={t("chooseUpiApp")}>
+              {UPI_PROVIDERS.map((provider) => {
+                const selected = normalizePaymentMethod(paymentMethod) === provider.value;
+                const info = getPaymentMethodInfo(provider.value, language);
+                return (
+                  <button
+                    type="button"
+                    key={provider.id}
+                    className={selected ? "selected" : ""}
+                    aria-label={info.label}
+                    aria-pressed={selected}
+                    onClick={() => setPaymentMethod(provider.value)}
+                    disabled={busy}
+                  >
+                    <span className={`payment-brand-mark payment-brand-${provider.id}`} aria-hidden="true">
+                      {provider.icon ? <img src={provider.icon} alt="" /> : provider.mark}
+                    </span>
+                    <span>{provider.id === "other" ? t("otherUpi") : provider.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       <button type="button" className="quick-details-toggle" onClick={() => setShowDetails((visible) => !visible)} aria-expanded={showDetails}>
         {showDetails ? "−" : "+"} {t("addNoteDate")}
       </button>
       {showDetails && (
         <div className="quick-details">
-          {type !== "pending" && (
-            <label>
-              <span>{t("title")}</span>
-              <input className="input-field" placeholder={t("title")} value={title} onChange={(event) => setTitle(event.target.value)} />
-            </label>
-          )}
           <label>
             <span><CalendarDays size={14} /> {t("date")}</span>
             <input className="input-field" type="date" value={date || ""} onChange={(event) => setDate(event.target.value)} />
@@ -233,21 +310,30 @@ export function QuickAddForm({
         </div>
       )}
 
-      <button type="button" className="quick-save-button" disabled={busy || !type} onClick={() => onSubmit(type, { category, title: title.trim() || categoryLabel(CATEGORY_OPTIONS.find((option) => option.value === category) || CATEGORY_OPTIONS[8]) })}>
-        {busy ? t("saving") : t("save")}
+      </div>
+      <div className="save-area">
+      {success && (
+        <div role="status" aria-live="polite" className="quick-add-message quick-add-success">
+          <Check size={18} aria-hidden="true" />
+          <span>{success}{!busy && balanceLabel && <strong style={{display:"block"}}>{t("netBalance")} · {balanceLabel}</strong>}</span>
+        </div>
+      )}
+      <button type="button" className="quick-save-button" disabled={busy || !type || (blockSubmitOnSuccess && Boolean(success))} onClick={() => onSubmit(type, { amount, category, title: title.trim() || categoryLabel(CATEGORY_OPTIONS.find((option) => option.value === category) || CATEGORY_OPTIONS.find(item => item.value === "Other")), paymentMethod: type === "pending" ? "" : normalizePaymentMethod(paymentMethod) })}>
+        {blockSubmitOnSuccess && success ? t("entrySavedLabel") : busy ? t("saving") : t("save")}
       </button>
       {editing && onCancel && (
         <button type="button" className="quick-cancel-button" onClick={onCancel}>{t("cancelEditing")}</button>
       )}
+      </div>
     </div>
   );
 }
 
-export default function QuickAddSheet({ open, onClose, ...formProps }) {
+export default function QuickAddSheet({ open, onClose, busy = false, formVersion = 0, ...formProps }) {
   useEffect(() => {
     if (!open) return undefined;
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !busy) onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     const previousOverflow = document.body.style.overflow;
@@ -256,18 +342,35 @@ export default function QuickAddSheet({ open, onClose, ...formProps }) {
       document.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open, onClose]);
+  }, [open, onClose, busy]);
 
+  const sheet = useRef(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!open || !viewport) return;
+    const fit = () => {
+      if (!sheet.current || viewport.scale !== 1) return;
+      sheet.current.style.setProperty("--visible-height", viewport.height + "px");
+      sheet.current.style.setProperty("--visible-top", viewport.offsetTop + "px");
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+    };
+  }, [open]);
   if (!open) return null;
   return (
-    <div className="quick-sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div ref={sheet} className="quick-sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
       <section className="quick-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-sheet-title">
         <div className="quick-sheet-handle" />
         <header className="quick-sheet-header">
           <h2 id="quick-sheet-title">{translate(formProps.language, "quickAddEntry")}</h2>
-          <button type="button" onClick={onClose} aria-label={translate(formProps.language, "close")}><X size={20} /></button>
+          <button type="button" disabled={busy} onClick={onClose} aria-label={translate(formProps.language, "close")}><X size={20} /></button>
         </header>
-        <QuickAddForm {...formProps} />
+        <QuickAddForm key={formVersion} {...formProps} busy={busy} blockSubmitOnSuccess />
       </section>
     </div>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+import App, { isMaintenanceMode } from './App';
 import InstallPopup from './components/InstallPopup';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
@@ -12,7 +12,7 @@ root.render(
   <React.StrictMode>
     <GoogleOAuthProvider clientId="1081590793376-aiqb1qa5ft0mgn88c110p2ueg1auglcs.apps.googleusercontent.com">
       <App />
-      <InstallPopup />
+      {!isMaintenanceMode && <InstallPopup />}
     </GoogleOAuthProvider>
   </React.StrictMode>
 );

@@ -4,6 +4,7 @@ import VoiceAssistantModal from "./VoiceAssistantModal";
 
 describe("VoiceAssistantModal", () => {
   const originalRecognition = window.SpeechRecognition;
+  const originalWebkitRecognition = window.webkitSpeechRecognition;
   const originalSpeechSynthesis = Object.getOwnPropertyDescriptor(window, "speechSynthesis");
   const originalSpeechUtterance = Object.getOwnPropertyDescriptor(window, "SpeechSynthesisUtterance");
   const recognitions = [];
@@ -12,7 +13,11 @@ describe("VoiceAssistantModal", () => {
     recognitions.length = 0;
     Object.defineProperty(window, "speechSynthesis", {
       configurable: true,
-      value: { cancel: jest.fn(), speak: jest.fn(), getVoices: () => [] },
+      value: {
+        cancel: jest.fn(),
+        speak: jest.fn(),
+        getVoices: () => [{ lang: "en-IN" }, { lang: "te-IN" }],
+      },
     });
     window.SpeechSynthesisUtterance = class {
       constructor(text) {
@@ -35,6 +40,8 @@ describe("VoiceAssistantModal", () => {
   afterEach(() => {
     if (originalRecognition) window.SpeechRecognition = originalRecognition;
     else delete window.SpeechRecognition;
+    if (originalWebkitRecognition) window.webkitSpeechRecognition = originalWebkitRecognition;
+    else delete window.webkitSpeechRecognition;
     if (originalSpeechSynthesis) Object.defineProperty(window, "speechSynthesis", originalSpeechSynthesis);
     else delete window.speechSynthesis;
     if (originalSpeechUtterance) Object.defineProperty(window, "SpeechSynthesisUtterance", originalSpeechUtterance);
@@ -112,6 +119,57 @@ describe("VoiceAssistantModal", () => {
 
     expect(screen.getByText("Hello! I can help you use Subhams PMMS.")).toBeInTheDocument();
     expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+  });
+
+  it("keeps typed answers usable and explains when speech synthesis is unavailable", () => {
+    Object.defineProperty(window, "speechSynthesis", { configurable: true, value: undefined });
+    render(<VoiceAssistantModal open onClose={jest.fn()} language="en" onSaveEntry={jest.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText("Or type here..."), {
+      target: { value: "Hello" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+
+    expect(screen.getByText("Hello! I can help you use Subhams PMMS.")).toBeInTheDocument();
+    expect(screen.getByText(/Spoken playback is unavailable here/)).toBeInTheDocument();
+  });
+
+  it("shows a permission error when microphone access is denied", () => {
+    window.SpeechRecognition = class {
+      start() {
+        this.onerror?.({ error: "not-allowed" });
+      }
+      abort() {}
+    };
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    render(<VoiceAssistantModal open onClose={jest.fn()} language="en" onSaveEntry={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tap to Speak/ }));
+
+    expect(screen.getByText(/Microphone access or voice recognition failed/)).toBeInTheDocument();
+    consoleError.mockRestore();
+  });
+
+  it("keeps typed entry available when voice recognition is unsupported", () => {
+    delete window.SpeechRecognition;
+    delete window.webkitSpeechRecognition;
+    render(<VoiceAssistantModal open onClose={jest.fn()} language="en" onSaveEntry={jest.fn()} />);
+
+    expect(screen.getByText(/Voice recognition isn't supported/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Or type here...")).toBeInTheDocument();
+  });
+
+  it("explains when a Telugu speech voice is not installed", () => {
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: { cancel: jest.fn(), speak: jest.fn(), getVoices: () => [] },
+    });
+    render(<VoiceAssistantModal open onClose={jest.fn()} language="en" onSaveEntry={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "తెలుగు" }));
+    fireEvent.change(screen.getByPlaceholderText("లేదా ఇక్కడ టైప్ చేయండి..."), {
+      target: { value: "నమస్కారం" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "సమాధానం చూపించు" }));
+
+    expect(screen.getByText(/ఈ పరికరంలో తెలుగు టెక్స్ట్-టు-స్పీచ్ వాయిస్ లేదు/)).toBeInTheDocument();
   });
 
   it("shows the backend save error and keeps the entry preview open", async () => {

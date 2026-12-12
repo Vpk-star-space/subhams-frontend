@@ -1,47 +1,39 @@
-self.addEventListener("push", (event) => {
-  console.log("🔔 [SW DEBUG 1] Push event woke up Service Worker!");
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
+self.addEventListener("push", event => {
   let data = {};
   if (event.data) {
-    try {
-      data = event.data.json();
-      console.log("📦 [SW DEBUG 2] JSON payload parsed:", data);
-    } catch (e) {
-      data = { body: event.data.text() };
-      console.log("📦 [SW DEBUG 2] Plain text payload:", data);
-    }
-  } else {
-    console.warn("⚠️ [SW DEBUG 2] Push event arrived with NO data.");
+    try { data = event.data.json() || {}; }
+    catch { data = {body: event.data.text()}; }
   }
-
-  const title = data.title || "Subhams PMMS";
-  const isSilent = Boolean(data.silent);
-
-  const options = {
+  const silent = Boolean(data.silent);
+  const release = data.kind === "release";
+  event.waitUntil(self.registration.showNotification(data.title || "Subhams PMMS", {
     body: data.body || "New financial update available.",
-    icon: "/logo192.png",
-    badge: "/logo192.png",
-    tag: `pmms-alert-${Date.now()}`,
-    renotify: true,
-    requireInteraction: true,
-    silent: isSilent,
-    data: { url: data.url || "/" },
-  };
+    icon: "/pmms-v3-192.png",
+    badge: "/pmms-v3-192.png",
+    tag: release ? "pmms-update-" + data.release : "pmms-alert-" + Date.now(),
+    renotify: !release,
+    requireInteraction: !release,
+    silent,
+    ...(!silent && {vibrate: [250, 120, 250]}),
+    data: {url: data.url || "/"},
+  }));
+});
 
-  if (!isSilent) {
-    options.vibrate = [250, 120, 250];
-  }
-
-  console.log("🚀 [SW DEBUG 3] Calling showNotification | permission =", Notification.permission, "| options =", options);
-
-  event.waitUntil(
-    self.registration
-      .showNotification(title, options)
-      .then(() => {
-        console.log("✅ [SW DEBUG 4] showNotification RESOLVED! (If you still don't see a popup, Windows/Android Focus/Do Not Disturb or app notification settings are hiding it.)");
-      })
-      .catch((err) => {
-        console.error("❌ [SW DEBUG 4] showNotification CRASHED:", err.name, err.message, err);
-      })
-  );
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const home = self.location.origin + "/";
+  let url = home;
+  try {
+    const target = new URL(event.notification.data?.url || "/", home);
+    if (target.origin === self.location.origin && target.protocol === self.location.protocol) url = target.href;
+  } catch { /* Use the app home for an invalid link. */ }
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+    const existing = windows.find(client => client.url === url);
+    if (existing) return existing.focus();
+    return self.clients.openWindow(url);
+  })());
 });

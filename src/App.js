@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import {
-  PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
-  BarChart, Bar, XAxis, YAxis, CartesianGrid
-} from "recharts";
+import { useAdaptiveMotion } from "./utils/useAdaptiveMotion";
 import { GoogleLogin } from "@react-oauth/google";
 import {
   Fingerprint, Calculator, Lock, Mail, ExternalLink, Code, User,
@@ -10,53 +7,53 @@ import {
   Shield, Smartphone, Monitor, Tablet, Home, List, BarChart2,
   Settings, Search, Trash2, Edit2, LogOut, RefreshCw,
   AlertTriangle, ChevronDown, ChevronUp, ArrowRight, Eye, EyeOff,
-  Key, Ban, Image as ImageIcon, MessageSquare, Mic, Star
+  Key, Ban, Image as ImageIcon, MessageSquare, Mic, Star, MoreVertical,
+  Copy, Send
 } from "lucide-react";
 
 import AdminCommandCenter from "./components/AdminCommandCenter";
 import CurrencyVault from "./components/CurrencyVault";
+import FeatureGuide from "./components/FeatureGuide";
 import QuickAddSheet, { QuickAddForm } from "./components/QuickAddSheet";
 import VoiceAssistantModal from "./components/VoiceAssistantModal";
 import "./App.css";
+import "./Workspace.css";
+import BalanceHero from "./components/BalanceHero";
+import ReceiptPreview from "./components/ReceiptPreview";
 import { ADMIN_EMAIL, API, PUBLIC_VAPID_KEY } from "./config/api";
 import { categoryEmoji, toISTDateKey, translate, translateCategory } from "./utils/i18n";
+import { getCategoryIcon } from "./utils/categoryVisual";
 import { createReceiptExporter } from "./utils/receiptExport";
 import {
-  isBatteryLowAndDischarging,
+  APPEARANCE_MODES,
+  readAppearancePreference,
+  resolveAppearance,
+  writeAppearancePreference,
+} from "./utils/appearance";
+import {
+  getPaymentMethodInfo,
+  getStoredPaymentMethod,
+  normalizePaymentMethod,
+  removeStoredPaymentMethod,
+  readStoredPaymentMethods,
+  saveStoredPaymentMethod,
+} from "./utils/paymentMethod";
+import {
   readPerformancePreference,
-  resolvePerformanceTier,
-  startFrameRateSample,
   writePerformancePreference,
 } from "./utils/devicePerformance";
 
-const isMaintenanceMode = false;
-const targetRestoreTime = "29-11-2026 at 10:00 AM IST";
+export const isMaintenanceMode = false;
 
 const DEVICE_ERROR_MSG =
   "⚠️ Connection issue: Your network or device is temporarily blocking the request. Please check your internet and try again.";
+const MOBILE_DOCK_TABS = ["home", "history", null, "analytics", "calculator"];
 
 const isDuplicateCategoryTitle = (title, category, language = "en") => {
   const normTitle = String(title || "").trim().toLowerCase();
   const normCat = String(category || "").trim().toLowerCase();
   const normLoc = String(translateCategory(language, category) || "").trim().toLowerCase();
   return Boolean(normTitle && (normTitle === normCat || normTitle === normLoc));
-};
-
-const isMobileDevice = () => {
-  if (typeof navigator === "undefined") return false;
-  const ua = navigator.userAgent || "";
-  const touchMac = /macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
-  return /android|iphone|ipad|ipod/i.test(ua) || touchMac;
-};
-
-const supportsReceiptFileShare = () => {
-  if (typeof navigator === "undefined" || typeof File !== "function" ||
-      typeof navigator.share !== "function" || typeof navigator.canShare !== "function") return false;
-  try {
-    return navigator.canShare({ files: [new File([], "receipt.jpg", { type: "image/jpeg" })] });
-  } catch {
-    return false;
-  }
 };
 
 // =====================================================================
@@ -87,53 +84,6 @@ const smStyles = {
     boxShadow: "0 28px 60px -12px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
     border: "1px solid rgba(255, 255, 255, 0.16)",
   },
-  brandTitle: {
-    margin: "0 0 10px 0",
-    fontSize: "clamp(1.6rem, 5vw, 2rem)",
-    color: "#ffffff",
-    fontWeight: "900",
-    letterSpacing: "-0.8px",
-  },
-  subtitle: {
-    color: "#cbd5e1",
-    fontSize: "14.5px",
-    lineHeight: "1.6",
-    margin: "0 0 18px 0",
-  },
-  timePanelContainer: {
-    display: "flex",
-    flexWrap: "wrap",
-    width: "100%",
-    gap: "12px",
-    marginBottom: "16px",
-  },
-  liveTimeBox: {
-    flex: 1,
-    minWidth: "150px",
-    backgroundColor: "rgba(30, 41, 59, 0.84)",
-    border: "1px solid rgba(148, 163, 184, 0.22)",
-    borderRadius: "16px",
-    padding: "14px",
-    borderTop: "4px solid #f59e0b",
-  },
-  restorePanel: {
-    flex: 1,
-    minWidth: "150px",
-    backgroundColor: "rgba(30, 41, 59, 0.84)",
-    border: "1px solid rgba(148, 163, 184, 0.22)",
-    borderRadius: "16px",
-    padding: "14px",
-    borderTop: "4px solid #10b981",
-  },
-  timeLabel: {
-    color: "#94a3b8",
-    fontSize: "10.5px",
-    fontWeight: "800",
-    letterSpacing: "0.8px",
-    marginBottom: "6px",
-  },
-  liveTimeValue: { color: "#fbbf24", fontSize: "19px", fontWeight: "900" },
-  restoreTime: { color: "#34d399", fontSize: "17px", fontWeight: "900" },
 };
 
 // =====================================================================
@@ -167,95 +117,27 @@ const GiantSpinningCoin = ({ frontTitle1, frontTitle2, frontSubtitle, backIcon, 
   </div>
 );
 
-const MaintenanceScreen = () => {
-  const [currentTime, setCurrentTime] = useState(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const liveTimeString = currentTime.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
+export function MaintenanceScreen() {
+  const [language, setLanguage] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("pmms_user"))?.preferred_language === "te" ? "te" : "en"; }
+    catch { return "en"; }
   });
-
-  const projects = [
-    { name: "Subhams Hub", desc: "All Subhams apps & tools / అన్ని యాప్‌లు", url: "https://hub.subhamsnetworks.in/", bg: "linear-gradient(135deg, #2563eb, #4f46e5)" },
-    { name: "Subhams Agent (Xerox)", desc: "Zero-leak secure printing / సురక్షిత ప్రింటింగ్", url: "https://agent.subhamsnetworks.in/", bg: "linear-gradient(135deg, #059669, #10b981)" },
-    { name: "Subhams Networks", desc: "Official ecosystem portal / అధికారిక పోర్టల్", url: "https://subhamsnetworks.in/", bg: "linear-gradient(135deg, #334155, #0f172a)" },
-  ];
-
-  return (
-    <div style={smStyles.container}>
-      <div style={smStyles.card}>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(245, 158, 11, 0.16)", border: "1px solid rgba(245, 158, 11, 0.35)", color: "#fde047", padding: "5px 12px", borderRadius: "999px", fontSize: "11px", fontWeight: "800", letterSpacing: "0.7px", marginBottom: "10px" }}>
-          🛠️ SCHEDULED UPGRADE • సిస్టమ్ అప్‌గ్రేడ్
-        </div>
-        <GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="MAINTENANCE" backIcon="🔒" backSubtitle="Upgrading" />
-        <h1 style={smStyles.brandTitle}>SYSTEM <span style={{ color: "#f59e0b" }}>UPGRADE</span></h1>
-        <p style={smStyles.subtitle}>
-          <strong style={{ color: "#f8fafc" }}>We are upgrading Subhams PMMS for faster performance and stronger security.</strong>
-          <span style={{ color: "#93c5fd", fontSize: "13.5px", display: "block", marginTop: "6px" }}>
-            మెరుగైన వేగం మరియు భద్రత కోసం Subhams PMMS ప్రస్తుతం అప్‌గ్రేడ్ అవుతోంది.
-          </span>
-        </p>
-
-        <div style={smStyles.timePanelContainer}>
-          <div style={smStyles.liveTimeBox}>
-            <div style={smStyles.timeLabel}>PRESENT TIME • ప్రస్తుత సమయం</div>
-            <div style={smStyles.liveTimeValue}>{liveTimeString}</div>
-          </div>
-          <div style={smStyles.restorePanel}>
-            <div style={smStyles.timeLabel}>TARGET RESTORE • తిరిగి ప్రారంభం</div>
-            <div style={smStyles.restoreTime}>{targetRestoreTime}</div>
-          </div>
-        </div>
-
-        <div style={{ width: "100%", background: "rgba(16, 185, 129, 0.12)", border: "1px solid rgba(16, 185, 129, 0.3)", borderRadius: "16px", padding: "14px 16px", marginBottom: "16px", textAlign: "left" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#6ee7b7", fontWeight: "800", fontSize: "13px", marginBottom: "5px" }}>
-            <Shield size={16} /> Your Money Records Are 100% Safe • మీ డేటా పూర్తిగా సురక్షితం
-          </div>
-          <div style={{ color: "#e2e8f0", fontSize: "12.5px", lineHeight: "1.55" }}>
-            Thank you for your patience and trust! Your balances, history, and account remain fully protected.
-            <span style={{ display: "block", color: "#a7f3d0", marginTop: "4px" }}>
-              మీ ఓపికకు మరియు నమ్మకానికి హృదయపూర్వక ధన్యవాదాలు! మీ లెక్కలు మరియు ఖాతా వివరాలు పూర్తిగా సురక్షితంగా ఉన్నాయి.
-            </span>
-          </div>
-        </div>
-
-        <div style={{ width: "100%", marginBottom: "16px", textAlign: "left" }}>
-          <div style={{ fontSize: "11.5px", fontWeight: "800", color: "#94a3b8", letterSpacing: "0.7px", marginBottom: "10px", textAlign: "center" }}>
-            EXPLORE SUBHAMS NETWORKS • మా ఇతర ప్రాజెక్టులు
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "9px" }}>
-            {projects.map((p) => (
-              <a key={p.name} href={p.url} target="_blank" rel="noopener noreferrer" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "11px 12px", borderRadius: "13px", background: p.bg, color: "#ffffff", textDecoration: "none", border: "1px solid rgba(255,255,255,0.16)" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: "900", fontSize: "13px", marginBottom: "4px" }}>
-                  <span>{p.name}</span><ExternalLink size={13} />
-                </div>
-                <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.88)", lineHeight: "1.35" }}>{p.desc}</span>
-              </a>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ display: "flex", gap: "10px", width: "100%", flexWrap: "wrap", marginBottom: "14px" }}>
-          <button type="button" onClick={() => window.location.reload()} style={{ flex: 1, minWidth: "150px", padding: "12px 16px", background: "linear-gradient(135deg, #f59e0b, #d97706)", color: "#0f172a", border: "none", borderRadius: "12px", fontSize: "13.5px", fontWeight: "900", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px" }}>
-            <RefreshCw size={15} /> Check Status • తనిఖీ చేయి
-          </button>
-          <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ flex: 1, minWidth: "150px", padding: "12px 16px", background: "rgba(255,255,255,0.08)", color: "#e2e8f0", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "12px", fontSize: "13px", fontWeight: "800", textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px" }}>
-            <Shield size={15} color="#34d399" /> Security &amp; Privacy
-          </a>
-        </div>
-        <div style={{ fontSize: "11.5px", color: "#64748b" }}>
-          Subhams Networks • Built by <strong style={{ color: "#cbd5e1" }}>Venkata Pavan Kumar Amarthaluri</strong>
-        </div>
-      </div>
-    </div>
-  );
-};
+  const te = language === "te";
+  return <main className="maintenance-screen" lang={language}>
+    <section aria-labelledby="maintenance-title">
+      <header><strong>Subhams <small>PMMS</small></strong>
+        <button type="button" onClick={() => setLanguage(te ? "en" : "te")}>{te ? "English" : "తెలుగు"}</button>
+      </header>
+      <div className="maintenance-mark" aria-hidden="true">₹</div>
+      <h1 id="maintenance-title">{te ? "PMMS నవీకరణ జరుగుతోంది" : "We’re updating PMMS"}</h1>
+      <p>{te ? "ప్రస్తుతం నమోదు చేయడం, లెక్కలు చూడడం అందుబాటులో లేవు. కొద్దిసేపటి తర్వాత మళ్లీ ప్రయత్నించండి." : "Entries and balances are temporarily unavailable. Please check again in a few minutes."}</p>
+      <button type="button" className="maintenance-retry" onClick={() => window.location.reload()}>
+        <RefreshCw size={18}/>{te ? "మళ్లీ ప్రయత్నించండి" : "Check again"}
+      </button>
+      <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer"><Shield size={16}/>{te ? "గోప్యత" : "Privacy and security"}</a>
+    </section>
+  </main>;
+}
 
 const ServerOfflineScreen = ({ onRetry }) => (
   <div style={smStyles.container}>
@@ -383,29 +265,212 @@ const SECURITY_ACTION_LABELS = {
 // =====================================================================
 // 🚀 MAIN APP COMPONENT
 // =====================================================================
+const AnalyticsCharts = React.lazy(() => import("./components/AnalyticsCharts"));
+
 function App() {
   const deviceIdRef = useRef(getOrCreateDeviceId());
 
   const [activeTab, setActiveTab] = useState("home");
+  const mobileNavRef = useRef(null);
+  const mobileNavButtonsRef = useRef([]);
+  const mobileNavLensRef = useRef(null);
+  const dockGestureRef = useRef(null);
+  const suppressDockClickRef = useRef(false);
+
   const [settingsTab, setSettingsTab] = useState("profile");
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showLoginGuide, setShowLoginGuide] = useState(false);
+  const [desktopForm, setDesktopForm] = useState(() => window.innerWidth > 768);
+  useEffect(() => {
+    const layout = window.matchMedia?.("(min-width: 769px)");
+    const resize = e => setDesktopForm(e.matches);
+    layout?.addEventListener?.("change", resize);
+    return () => layout?.removeEventListener?.("change", resize);
+  }, []);
   const [showQuickAddSheet, setShowQuickAddSheet] = useState(false);
+  const [quickAddFormVersion, setQuickAddFormVersion] = useState(0);
+  const [txSuccessMsg, setTxSuccessMsg] = useState("");
+  const [txErrorMsg, setTxErrorMsg] = useState("");
   const [showVoiceAssistant, setShowVoiceAssistant] = useState(false);
-  const [animationsEnabled, setAnimationsEnabled] = useState(localStorage.getItem("pmms_animations") !== "false");
   const [performancePreference, setPerformancePreference] = useState(readPerformancePreference);
-  const [performanceTier, setPerformanceTier] = useState(() => resolvePerformanceTier(readPerformancePreference()));
-  const performanceSampledRef = useRef(false);
+  const [performanceMotionTick, setPerformanceMotionTick] = useState(0);
+  const { performanceTier, motion, chooseMotion, animationsEnabled, reduced, low } = useAdaptiveMotion(performancePreference);
+  const [appearanceMode, setAppearanceMode] = useState(readAppearancePreference);
+  const [appearanceTime, setAppearanceTime] = useState(() => new Date());
+  const [preview, setPreview] = useState(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
+
   const [isWakingServer, setIsWakingServer] = useState(false);
   const [bootAttempt, setBootAttempt] = useState(1);
   const [isSyncing, setIsSyncing] = useState(false);
   const [hideBalance, setHideBalance] = useState(localStorage.getItem("pmms_privacy") === "true");
   const [exportScope, setExportScope] = useState("filtered");
   const [exportingFormat, setExportingFormat] = useState("");
-  const [receiptActionMenuId, setReceiptActionMenuId] = useState(null);
+  const [historyActionMenuId, setHistoryActionMenuId] = useState(null);
+  const [statementActionMenuOpen, setStatementActionMenuOpen] = useState(false);
+  const [shareLinkOpen, setShareLinkOpen] = useState(false);
+  const exportInFlightRef = useRef(false);
+  const shareLinkInputRef = useRef(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+  const quickAddSuccessTimerRef = useRef(null);
+
+  const positionDockLens = useCallback((index, animate = true) => {
+    const nav = mobileNavRef.current;
+    const lens = mobileNavLensRef.current;
+    const button = mobileNavButtonsRef.current[index];
+    if (!nav || !lens || !button) return;
+    const navRect = nav.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    lens.style.transition = animate ? "" : "none";
+    lens.style.width = `${buttonRect.width}px`;
+    lens.style.height = `${buttonRect.height}px`;
+    lens.style.transform = `translate3d(${buttonRect.left - navRect.left - nav.clientLeft}px, ${buttonRect.top - navRect.top - nav.clientTop}px, 0)`;
+  }, []);
+
+  const openQuickAddSheet = useCallback(() => {
+    if (quickAddSuccessTimerRef.current) {
+      window.clearTimeout(quickAddSuccessTimerRef.current);
+      quickAddSuccessTimerRef.current = null;
+    }
+    setTxSuccessMsg("");
+    setTxErrorMsg("");
+    setShowQuickAddSheet(true);
+  }, []);
+  const closeQuickAddSheet = useCallback(() => {
+    if (quickAddSuccessTimerRef.current) {
+      window.clearTimeout(quickAddSuccessTimerRef.current);
+      quickAddSuccessTimerRef.current = null;
+    }
+    setTxSuccessMsg("");
+    setShowQuickAddSheet(false);
+  }, []);
+
+  // Chrome may dispatch the release click onto the newly opened sheet.
+  // The next pointerdown always starts a fresh interaction.
+  useEffect(() => {
+    const reset = () => { suppressDockClickRef.current = false; };
+    const consume = event => {
+      if (!suppressDockClickRef.current || !event.detail) return;
+      reset();
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("pointerdown", reset, true);
+    document.addEventListener("click", consume, true);
+    return () => {
+      document.removeEventListener("pointerdown", reset, true);
+      document.removeEventListener("click", consume, true);
+    };
+  }, []);
+
+  const handleDockClick = (_, index) => {
+    if (index === 2) openQuickAddSheet();
+    else setActiveTab(MOBILE_DOCK_TABS[index]);
+  };
+
+  const handleDockPointerDown = (event) => {
+    if (dockGestureRef.current || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const button = event.target?.closest?.("[data-mobile-dock-index]");
+    if (!button || !mobileNavRef.current?.contains(button)) return;
+    const index = Number(button.dataset.mobileDockIndex);
+    if (!Number.isInteger(index)) return;
+
+    const pointerId = event.pointerId ?? 0;
+    const nav = mobileNavRef.current;
+    const bounds = nav.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    dockGestureRef.current = {
+      origin: bounds.left + nav.clientLeft, width: rect.width, limit: nav.clientWidth - rect.width,
+      top: rect.top - bounds.top - nav.clientTop,
+      pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startIndex: index,
+      dragging: false,
+      cancelled: false,
+    };
+    if (typeof button.setPointerCapture === "function") button.setPointerCapture(pointerId);
+  };
+
+  const handleDockPointerMove = (event) => {
+    const gesture = dockGestureRef.current;
+    if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
+    const deltaX = event.clientX - gesture.startX;
+    const deltaY = event.clientY - gesture.startY;
+
+    if (!gesture.dragging && !gesture.cancelled) {
+      if (Math.abs(deltaY) >= 10 && Math.abs(deltaY) > Math.abs(deltaX)) {
+        gesture.cancelled = true;
+        return;
+      }
+      if (Math.abs(deltaX) >= 10 && Math.abs(deltaX) > Math.abs(deltaY)) gesture.dragging = true;
+    }
+
+    if (gesture.dragging) {
+      event.preventDefault();
+      const left = Math.max(0, Math.min(gesture.limit, event.clientX - gesture.origin - gesture.width / 2));
+      const lens = mobileNavLensRef.current;
+      lens.style.transition = "none";
+      lens.style.transform = `translate3d(${left}px, ${gesture.top}px, 0)`;
+    }
+  };
+
+  const handleDockPointerUp = (event) => {
+    const gesture = dockGestureRef.current;
+    if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
+    dockGestureRef.current = null;
+    const releaseDeltaX = event.clientX - gesture.startX;
+    const releaseDeltaY = event.clientY - gesture.startY;
+    if (!gesture.dragging && !gesture.cancelled) {
+      if (Math.abs(releaseDeltaY) >= 10 && Math.abs(releaseDeltaY) > Math.abs(releaseDeltaX)) {
+        gesture.cancelled = true;
+      } else if (Math.abs(releaseDeltaX) >= 10 && Math.abs(releaseDeltaX) > Math.abs(releaseDeltaY)) {
+        gesture.dragging = true;
+      }
+    }
+
+
+    event.preventDefault();
+    suppressDockClickRef.current = true;
+    const destinationIndex = gesture.cancelled
+      ? -1
+      : mobileNavButtonsRef.current.findIndex((button) => {
+        if (!button) return false;
+        const rect = button.getBoundingClientRect();
+        return event.clientX >= rect.left && event.clientX <= rect.right &&
+          event.clientY >= rect.top && event.clientY <= rect.bottom;
+      });
+
+    const destinationTab = MOBILE_DOCK_TABS[destinationIndex];
+    if (destinationTab) {
+      setActiveTab(destinationTab);
+      positionDockLens(destinationIndex);
+    } else if (destinationIndex === 2) {
+      openQuickAddSheet();
+      positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
+    } else {
+      positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
+    }
+  };
+
+  const cancelDockPointer = (event) => {
+    const gesture = dockGestureRef.current;
+    if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
+    dockGestureRef.current = null;
+    suppressDockClickRef.current = true;
+    positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
+  };
+
+  useEffect(() => {
+    const syncLens = () => positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
+    syncLens();
+    window.addEventListener("resize", syncLens);
+    return () => {
+      window.removeEventListener("resize", syncLens);
+    };
+  }, [activeTab, positionDockLens]);
 
   // User Satisfaction (CSAT) State
   const [feedbackRating, setFeedbackRating] = useState(0);
@@ -419,18 +484,11 @@ function App() {
     setToast({ message, type });
     toastTimerRef.current = setTimeout(() => setToast(null), 4500);
   }, []);
-  const closeQuickAddSheet = useCallback(() => setShowQuickAddSheet(false), []);
   const closeVoiceAssistant = useCallback(() => setShowVoiceAssistant(false), []);
-  useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
-
-  const toggleAnimations = () => {
-    setAnimationsEnabled((prev) => {
-      const next = !prev;
-      localStorage.setItem("pmms_animations", String(next));
-      showToast(next ? "✨ Animations turned ON" : "🔋 Minimal Mode: Animations OFF", "info");
-      return next;
-    });
-  };
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    if (quickAddSuccessTimerRef.current) clearTimeout(quickAddSuccessTimerRef.current);
+  }, []);
 
   const togglePrivacyMode = () => {
     setHideBalance((prev) => {
@@ -479,20 +537,33 @@ function App() {
   };
 
   useEffect(() => {
-    let active = true;
-    if (performancePreference !== "auto") {
-      setPerformanceTier(performancePreference);
-      return () => { active = false; };
+    if (appearanceMode !== "auto") return undefined;
+    const now = new Date();
+    const nextBoundary = new Date(now);
+    if (now.getHours() < 6) {
+      nextBoundary.setHours(6, 0, 0, 0);
+    } else if (now.getHours() < 18) {
+      nextBoundary.setHours(18, 0, 0, 0);
+    } else {
+      nextBoundary.setDate(nextBoundary.getDate() + 1);
+      nextBoundary.setHours(6, 0, 0, 0);
     }
-    setPerformanceTier(resolvePerformanceTier("auto"));
-    let stopSampling = () => {};
-    if (!performanceSampledRef.current) {
-      performanceSampledRef.current = true;
-      stopSampling = startFrameRateSample((fps) => { if (active && fps < 45) setPerformanceTier("lite"); }, { duration: 1500 });
-    }
-    isBatteryLowAndDischarging().then((low) => { if (active && low) setPerformanceTier("lite"); }).catch(() => {});
-    return () => { active = false; stopSampling(); };
-  }, [performancePreference]);
+    const refreshAppearance = () => setAppearanceTime(new Date());
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") refreshAppearance();
+    };
+    const timerId = window.setTimeout(
+      refreshAppearance,
+      Math.max(1, nextBoundary.getTime() - now.getTime())
+    );
+    window.addEventListener("focus", refreshAppearance);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearTimeout(timerId);
+      window.removeEventListener("focus", refreshAppearance);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [appearanceMode, appearanceTime]);
 
   const [isAppLoading, setIsAppLoading] = useState(!!localStorage.getItem("token"));
   const [serverOffline, setServerOffline] = useState(false);
@@ -502,6 +573,8 @@ function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [sessionMsg, setSessionMsg] = useState("");
   const [expiryWarning, setExpiryWarning] = useState("");
+
+
   const [showSecurityFeatures, setShowSecurityFeatures] = useState(false);
 
   const [appLockEnabled, setAppLockEnabled] = useState(localStorage.getItem("subhams_app_lock") === "true");
@@ -509,6 +582,7 @@ function App() {
 
   const [token, setToken] = useState(localStorage.getItem("token"));
   const [refreshToken, setRefreshToken] = useState(localStorage.getItem("refreshToken"));
+
   const [guestLanguage, setGuestLanguage] = useState(() => (localStorage.getItem("pmms_guest_lang") === "te" ? "te" : "en"));
   const guestLanguageRef = useRef(guestLanguage);
   useEffect(() => { guestLanguageRef.current = guestLanguage; }, [guestLanguage]);
@@ -530,6 +604,7 @@ function App() {
   });
   const language = token && token !== "null" ? userProfile.preferred_language || "en" : guestLanguage;
   const t = (key) => translate(language, key);
+  const activeAppearance = resolveAppearance(appearanceMode, appearanceTime);
   const langRef = useRef(userProfile.preferred_language || "en");
   useEffect(() => { langRef.current = userProfile.preferred_language || "en"; }, [userProfile.preferred_language]);
 
@@ -539,8 +614,57 @@ function App() {
   };
 
   const changePerformancePreference = (event) => {
-    try { writePerformancePreference(event.target.value); setPerformancePreference(event.target.value); }
+    try {
+      writePerformancePreference(event.target.value);
+      setPerformancePreference(event.target.value);
+      setPerformanceMotionTick((tick) => tick + 1);
+    }
     catch { showToast(t("performanceSaveError"), "error"); }
+  };
+
+  const changeAppearancePreference = (event) => {
+    try {
+      writeAppearancePreference(event.target.value);
+      setAppearanceMode(event.target.value);
+      setAppearanceTime(new Date());
+    } catch (error) {
+      console.error("Could not save the appearance preference.", error);
+      showToast(t("appearanceSaveError"), "error");
+    }
+  };
+
+  const copyAppLink = async () => {
+    const appLink = window.location.origin;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable.");
+      await navigator.clipboard.writeText(appLink);
+      setShareLinkOpen(false);
+      showToast(t("linkCopied"), "success");
+    } catch {
+      shareLinkInputRef.current?.focus();
+      shareLinkInputRef.current?.select();
+      showToast(t("copyLinkUnavailable"), "info");
+    }
+  };
+
+  const shareAppLink = async () => {
+    if (typeof navigator.share !== "function") {
+      showToast(t("nativeShareUnavailable"), "info");
+      return;
+    }
+    try {
+      await navigator.share({
+        title: "Subhams PMMS",
+        text: "Subhams Personal Money Management System",
+        url: window.location.origin,
+      });
+      setShareLinkOpen(false);
+    } catch (error) {
+      if (error?.name !== "AbortError") {
+        console.error("Could not share the Subhams PMMS link.", error);
+        showToast(t("nativeShareUnavailable"), "error");
+      }
+    }
   };
 
   const [reminderBannerDismissed, setReminderBannerDismissed] = useState(() => {
@@ -552,6 +676,8 @@ function App() {
   };
 
   const [showProfileModal, setShowProfileModal] = useState(false);
+
+
   const [editName, setEditName] = useState("");
   const [pushEnabled, setPushEnabled] = useState(false);
   const [isProcessingPush, setIsProcessingPush] = useState(false);
@@ -560,6 +686,20 @@ function App() {
     (window.matchMedia("(display-mode: standalone)").matches ||
       window.navigator.standalone === true ||
       document.referrer.includes("android-app://"));
+
+  const [quickLaunch, setQuickLaunch] = useState(() => localStorage.getItem("pmms_quick_launch") === "1");
+  const launchHandled = useRef(false);
+  useEffect(() => {
+    if (launchHandled.current || !token || isAppLoading || isAppLocked || serverOffline || isMaintenanceMode) return;
+    launchHandled.current = true;
+    const url = new URL(window.location.href);
+    const shortcut = url.searchParams.get("quick-add") === "1";
+    if (shortcut) {
+      url.searchParams.delete("quick-add");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    if (shortcut || (quickLaunch && window.innerWidth <= 768)) openQuickAddSheet();
+  }, [token, isAppLoading, isAppLocked, serverOffline, quickLaunch, openQuickAddSheet]);
 
   const [isAppInstalled, setIsAppInstalled] = useState(checkStandaloneInstalled);
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
@@ -648,8 +788,19 @@ function App() {
 
   const [transactions, setTransactions] = useState([]);
   const [allTransactions, setAllTransactions] = useState([]);
+  // The API can return creation order even after a pending entry is settled.
+  const [activityTimes, setActivityTimes] = useState({});
+  const recentActivity = useMemo(() => {
+    const records = allTransactions.map(tx => ({
+      tx,
+      day: Date.parse(tx.date || "") || 0,
+      time: Math.max(activityTimes[tx._id || tx.id] || 0,
+        Date.parse(tx.updated_at || tx.updatedAt || tx.created_at || tx.createdAt || "") || 0)
+    }));
+    return records.sort((a,b) => b.day - a.day || b.time - a.time).map(item => item.tx);
+  }, [allTransactions, activityTimes]);
   const recentQuickEntries = useMemo(() => {
-    const sorted = [...allTransactions].sort((a, b) => (Date.parse(b.created_at || b.createdAt || b.date || "") || 0) - (Date.parse(a.created_at || a.createdAt || a.date || "") || 0));
+    const sorted = recentActivity;
     const seen = new Set();
     return sorted.filter((tx) => {
       const amt = Number(tx.amount);
@@ -659,24 +810,26 @@ function App() {
       seen.add(key);
       return true;
     }).slice(0, 3);
-  }, [allTransactions]);
+  }, [recentActivity]);
 
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(5);
   const [rawMonthlyData, setRawMonthlyData] = useState([]);
   const [insights, setInsights] = useState(null);
+  const saveLock = useRef(false);
   const [isSavingTx, setIsSavingTx] = useState(false);
   const [settlingTransactionId, setSettlingTransactionId] = useState(null);
   const [entryType, setEntryType] = useState("expense");
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentMethodsById, setPaymentMethodsById] = useState(readStoredPaymentMethods);
 
   const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState("");
+  const amountDraft = useRef("");
+  const amount = amountDraft.current;
+  const setAmount = value => { amountDraft.current = value; };
   const [remark, setRemark] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [category, setCategory] = useState("Other");
-  const [date, setDate] = useState(toISTDateKey());
-  const [txSuccessMsg, setTxSuccessMsg] = useState("");
-  const [txErrorMsg, setTxErrorMsg] = useState("");
-
+  const [date, setDate] = useState("");
   const [filterType, setFilterType] = useState("All");
   const [filterCategory, setFilterCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -688,6 +841,7 @@ function App() {
 
   const formRef = useRef(null);
   const [isAdminView, setIsAdminView] = useState(false);
+
 
   const [lockoutTimer, setLockoutTimer] = useState(() => {
     const until = localStorage.getItem("lockoutUntil");
@@ -731,7 +885,7 @@ function App() {
     tokenRef.current = null;
     refreshTokenRef.current = null;
     setToken(null); setRefreshToken(null); setUserProfile(DEFAULT_PROFILE);
-    setTransactions([]); setAllTransactions([]); setRawMonthlyData([]); setInsights(null);
+    setPreview(null); setActivityTimes({}); setTransactions([]); setAllTransactions([]); setRawMonthlyData([]); setInsights(null);
     setSessions([]); setBlockedDevices([]); setSecurityChallenge(null);
     setShowProfileModal(false); setIsAdminView(false); setIsAppLocked(false); setServerOffline(false);
     setExpiryWarning(""); setAuthError(""); setAuthSuccess(""); setLoginOtp(""); setLoginOtpSent(false);
@@ -1201,7 +1355,20 @@ function App() {
           const [tRes, mRes, iRes] = await Promise.all([authFetch("/transactions"), authFetch("/transactions/monthly"), authFetch("/transactions/insights")]);
           if (tRes.revoked) return;
           authFetch("/notifications/check-behavior", { method: "POST" }).catch(() => {});
-          if (tRes.ok && Array.isArray(tRes.data)) { setTransactions(tRes.data); setAllTransactions(tRes.data); }
+          if (tRes.ok && Array.isArray(tRes.data)) {
+            const storedPaymentMethods = readStoredPaymentMethods();
+            const withPaymentMethod = tRes.data.map((transaction) => {
+              const payment_method = transaction.type === "pending"
+                ? null
+                : transaction.payment_method
+                  || transaction.paymentMethod
+                  || getStoredPaymentMethod(transaction, storedPaymentMethods);
+              return payment_method ? { ...transaction, payment_method } : transaction;
+            });
+            setPaymentMethodsById(storedPaymentMethods);
+            setTransactions(withPaymentMethod);
+            setAllTransactions(withPaymentMethod);
+          }
           if (mRes.ok && Array.isArray(mRes.data)) setRawMonthlyData(mRes.data);
           if (iRes.ok) setInsights(iRes.data);
           setServerOffline(false);
@@ -1237,16 +1404,25 @@ function App() {
   // =====================================================================
   // 💸 TRANSACTIONS CRUD & FILTERS
   // =====================================================================
+  const clearEntryMessages = value => {
+    amountDraft.current = value;
+    if (txErrorMsg) setTxErrorMsg("");
+    if (txSuccessMsg) setTxSuccessMsg("");
+  };
   const handleSubmit = async (type, overrides = {}) => {
-    if (isSavingTx) return { ok: false, error: "A transaction is already being saved." };
+    if (isSavingTx || saveLock.current) return { ok: false, error: "A transaction is already being saved." };
     setTxErrorMsg("");
     const isEditing = Boolean(editingId) && overrides.forceCreate !== true;
     const txTitle = (overrides.title !== undefined ? overrides.title : title).trim();
     const txAmount = Number(overrides.amount !== undefined ? overrides.amount : amount);
     const txCategory = overrides.category || category;
+    const txPaymentMethod = type === "pending"
+      ? ""
+      : normalizePaymentMethod(overrides.paymentMethod !== undefined ? overrides.paymentMethod : paymentMethod);
     if (!txTitle) { const error = "Please enter a title (for example: Grocery, Rent, or Salary)."; setTxErrorMsg(error); return { ok: false, error }; }
     if (!Number.isFinite(txAmount) || txAmount <= 0) { const error = "Please enter a valid amount greater than ₹0."; setTxErrorMsg(error); return { ok: false, error }; }
 
+    saveLock.current = true;
     setIsSavingTx(true);
     try {
       const r = await authFetch(isEditing ? `/transactions/${editingId}` : "/transactions", {
@@ -1258,36 +1434,118 @@ function App() {
         }),
       });
       if (r.ok) {
+        if (type !== "pending") {
+          const returnedTransaction = r.data?.transaction
+            || r.data?.data?.transaction
+            || (r.data?.title || r.data?._id || r.data?.id ? r.data : {});
+          const paymentRecord = {
+            ...returnedTransaction,
+            _id: returnedTransaction._id || returnedTransaction.id || (isEditing ? editingId : undefined),
+            type,
+            title: txTitle,
+            amount: txAmount,
+            date: overrides.date || date || toISTDateKey(),
+          };
+          try {
+            setPaymentMethodsById(saveStoredPaymentMethod(paymentRecord, txPaymentMethod));
+          } catch (storageError) {
+            console.error("Transaction saved, but its payment method could not be stored locally.", storageError);
+            showToast(t("paymentMethodLocalSaveError"), "error");
+          }
+        } else if (isEditing) {
+          const previousTransaction = allTransactions.find((item) => (item._id || item.id) === editingId)
+            || transactions.find((item) => (item._id || item.id) === editingId)
+            || { _id: editingId };
+          try {
+            setPaymentMethodsById(removeStoredPaymentMethod(previousTransaction));
+          } catch (storageError) {
+            console.error("Could not clear payment method details after marking an entry pending.", storageError);
+          }
+        }
+        const saved = r.data?.transaction || r.data?.data?.transaction || r.data;
+        const savedId = saved?._id || saved?.id || (isEditing && editingId);
+        if (savedId) {
+          const savedTime = Date.now();
+          setActivityTimes(prev => ({ ...prev, [savedId]: savedTime }));
+        }
         if (!isEditing) trackPmFeature(overrides.entrySource || entrySourceRef.current || "add_tx_manual");
         entrySourceRef.current = "add_tx_manual";
-        const label = type === "income" ? "Income" : type === "expense" ? "Expense" : "Pending";
-        const amtDisp = overrides.amount !== undefined ? overrides.amount : amount;
-        const msg = isEditing ? `✅ Updated: ₹${amtDisp} (${label})` : `✅ Saved: ₹${amtDisp} as ${label}`;
-        setTxSuccessMsg(msg); showToast(msg, "success"); setTimeout(() => setTxSuccessMsg(""), 4000);
-        setTitle(""); setAmount(""); setRemark(""); setEditingId(null); setCategory("Other"); setDate(toISTDateKey()); setShowQuickAddSheet(false);
+        const messageKey = isEditing ? "entryUpdatedMessage" : "entrySavedMessage";
+        const savedAmount = hideBalance ? "₹••••" : `₹${txAmount.toLocaleString("en-IN")}`;
+        const msg = `✅ ${t(messageKey).replace("{amount}", savedAmount).replace("{type}", t(type))}`;
+        const keepQuickAddOpen = showQuickAddSheet && window.innerWidth <= 768;
+        const keepQuickAddOpenForAnotherEntry = keepQuickAddOpen && !isEditing;
+        setTxSuccessMsg(msg);
+        showToast(msg, "success");
+        if (!keepQuickAddOpen) {
+          setQuickAddFormVersion(version => version + 1);
+          setTitle("");
+          setAmount("");
+          setRemark("");
+          setEditingId(null);
+          setCategory("Other");
+          setDate("");
+          setPaymentMethod("cash");
+          setShowQuickAddSheet(false);
+        } else if (keepQuickAddOpenForAnotherEntry) {
+          setQuickAddFormVersion((version) => version + 1);
+          setTitle("");
+          setAmount("");
+          setRemark("");
+          setEditingId(null);
+          setCategory("Other");
+          setDate("");
+          setPaymentMethod("cash");
+        }
         await fetchAllData(false);
+        if (quickAddSuccessTimerRef.current) window.clearTimeout(quickAddSuccessTimerRef.current);
+        if (keepQuickAddOpen) {
+          if (!keepQuickAddOpenForAnotherEntry) {
+            setTitle("");
+            setAmount("");
+            setRemark("");
+            setEditingId(null);
+            setCategory("Other");
+            setDate("");
+            setPaymentMethod("cash");
+            quickAddSuccessTimerRef.current = window.setTimeout(() => {
+              quickAddSuccessTimerRef.current = null;
+              setShowQuickAddSheet(false);
+              setTxSuccessMsg("");
+            }, 1600);
+          }
+        } else {
+          quickAddSuccessTimerRef.current = window.setTimeout(() => {
+            quickAddSuccessTimerRef.current = null;
+            setTxSuccessMsg("");
+          }, 4000);
+        }
         return { ok: true };
       }
       const errText = r.data?.message || r.data?.error || "Could not save transaction.";
       if (!r.revoked) { setTxErrorMsg(errText); showToast(errText, "error"); }
       return { ok: false, error: errText };
     } catch { setTxErrorMsg(DEVICE_ERROR_MSG); showToast(DEVICE_ERROR_MSG, "error"); return { ok: false, error: DEVICE_ERROR_MSG }; }
-    finally { setIsSavingTx(false); }
+    finally { saveLock.current = false; setIsSavingTx(false); }
   };
 
   const selectQuickRepeat = (entry) => {
+    setTxSuccessMsg("");
     entrySourceRef.current = "add_tx_quick_repeat";
     setTitle(entry.title); setAmount(String(entry.amount)); setRemark(entry.remark || "");
     setCategory(entry.category || "Other"); setDate(entry.date || toISTDateKey()); setEntryType(entry.type || "expense");
+    setPaymentMethod(entry.payment_method || entry.paymentMethod || "cash");
     setTxErrorMsg(""); showToast(t("quickRepeatLoaded"), "success");
   };
 
   const handleEdit = (tx) => {
+    setQuickAddFormVersion(version => version + 1);
     entrySourceRef.current = "add_tx_manual";
     setTitle(tx.title || ""); setAmount(tx.amount || ""); setRemark(tx.remark || "");
     setEditingId(tx._id || tx.id); setCategory(tx.category || "Other"); setEntryType(tx.type || "expense");
+    setPaymentMethod(tx.payment_method || tx.paymentMethod || getStoredPaymentMethod(tx, paymentMethodsById) || "cash");
     setDate(toISTDateKey(tx.date) || toISTDateKey()); setTxErrorMsg("");
-    if (window.innerWidth <= 768) setShowQuickAddSheet(true);
+    if (window.innerWidth <= 768) openQuickAddSheet();
     else {
       setActiveTab("home"); setShowQuickAddSheet(false);
       window.setTimeout(() => { formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); document.getElementById("desktop-entry-amount")?.focus({ preventScroll: true }); }, 100);
@@ -1295,39 +1553,58 @@ function App() {
   };
 
   const cancelEdit = () => {
+    setQuickAddFormVersion(version => version + 1);
     entrySourceRef.current = "add_tx_manual";
-    setTitle(""); setAmount(""); setRemark(""); setEditingId(null); setCategory("Other"); setTxErrorMsg(""); setDate(toISTDateKey()); setShowQuickAddSheet(false);
+    setTitle(""); setAmount(""); setRemark(""); setEditingId(null); setCategory("Other"); setPaymentMethod("cash"); setTxErrorMsg(""); setDate(""); closeQuickAddSheet();
   };
 
   const focusDesktopEntry = () => {
     if (activeTab === "home" && window.innerWidth > 768) {
       setShowQuickAddSheet(false);
       window.setTimeout(() => { formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); document.getElementById("desktop-entry-amount")?.focus({ preventScroll: true }); }, 60);
-    } else setShowQuickAddSheet(true);
+    } else openQuickAddSheet();
   };
 
   const deleteTransaction = async (id) => {
     if (!window.confirm("Delete this transaction?")) return;
     try {
       const r = await authFetch(`/transactions/${id}`, { method: "DELETE" });
-      if (r.ok) { showToast("🗑️ Transaction deleted.", "info"); fetchAllData(false); }
+      if (r.ok) {
+        const transaction = allTransactions.find((item) => (item._id || item.id) === id)
+          || transactions.find((item) => (item._id || item.id) === id)
+          || { _id: id };
+        try {
+          setPaymentMethodsById(removeStoredPaymentMethod(transaction));
+        } catch (storageError) {
+          console.error("Could not clear the locally saved payment method for a deleted transaction.", storageError);
+        }
+        showToast("🗑️ Transaction deleted.", "info");
+        fetchAllData(false);
+      }
       else if (!r.revoked) showToast(r.data.message || "Could not delete transaction.", "error");
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
   };
 
   const settlePendingTransaction = async (tx, type) => {
     const txId = tx._id || tx.id;
-    if (settlingTransactionId === txId) return;
+    if (!txId || settlingTransactionId || tx.type !== "pending") return;
+    const settled = { title: tx.title, amount: Number(tx.amount), type, category: tx.category, date: toISTDateKey(), remark: tx.remark };
     setSettlingTransactionId(txId);
     try {
       const r = await authFetch(`/transactions/${txId}`, {
         method: "PUT",
-        body: JSON.stringify({ title: tx.title, amount: Number(tx.amount), type, category: tx.category, date: tx.date, remark: tx.remark }),
+        body: JSON.stringify(settled),
       });
       if (r.ok) {
+        const stamp = Date.now();
+        setActivityTimes(prev => ({ ...prev, [txId]: stamp }));
+        const update = list => list.map(item => (item._id || item.id) === txId ? { ...item, ...settled } : item);
+        setAllTransactions(update);
+        setTransactions(update);
         trackPmFeature("pending_settled");
         showToast(type === "income" ? "✅ Pending marked received." : "✅ Pending marked paid.", "success");
-        fetchAllData(false);
+        await fetchAllData(false);
+        if (activeTab === "history" && filterType === "pending") await applyFilters();
       } else if (!r.revoked) showToast(r.data.message || r.data.error || "Could not settle.", "error");
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
     finally { setSettlingTransactionId(null); }
@@ -1360,9 +1637,9 @@ function App() {
   };
 
   const { exportStatement, downloadSingleReceiptJpg } = createReceiptExporter({
-    allTransactions, transactions, exportScope, filterStartDate, filterEndDate, language,
-    userProfile, tokenRef, authFetch, setExportingFormat, showToast,
-    formatTransactionDate, formatDateTime, isDuplicateCategoryTitle, isMobileDevice,
+    allTransactions, transactions, exportScope, filterStartDate, filterEndDate, language, theme: activeAppearance,
+    userProfile, trackPmFeature, setExportingFormat, showToast, exportInFlightRef, paymentMethodsById, hideBalance,
+    formatTransactionDate, formatDateTime, isDuplicateCategoryTitle,
   });
 
   // =====================================================================
@@ -1397,27 +1674,29 @@ function App() {
   // =====================================================================
   // 📈 TOTALS & INSIGHTS
   // =====================================================================
-  const income = allTransactions.filter((x) => x.type === "income").reduce((a, b) => a + Number(b.amount), 0);
-  const expense = allTransactions.filter((x) => x.type === "expense").reduce((a, b) => a + Number(b.amount), 0);
-  const pending = allTransactions.filter((x) => x.type === "pending").reduce((a, b) => a + Number(b.amount), 0);
-  const balance = income - expense;
-
-  const spendTotalsByCategory = allTransactions.reduce((acc, tx) => {
-    if (tx.type !== "expense") return acc;
-    const c = tx.category || "Other";
-    acc[c] = (acc[c] || 0) + Number(tx.amount || 0);
-    return acc;
-  }, {});
-  const localTopSpend = Object.entries(spendTotalsByCategory).sort((a, b) => b[1] - a[1])[0];
+  const todayIso = toISTDateKey();
+  const { income, expense, pending, todayIncome, todayExpense, localTopSpend } = useMemo(() => {
+    const totals = { income: 0, expense: 0, pending: 0, todayIncome: 0, todayExpense: 0 };
+    const spend = new Map();
+    for (const tx of allTransactions) {
+      const value = Number(tx.amount);
+      if (tx.type === "pending") { totals.pending += value; continue; }
+      if (tx.type !== "income" && tx.type !== "expense") continue;
+      totals[tx.type] += value;
+      if (tx.type === "expense") {
+        const key = tx.category || "Other";
+        spend.set(key, (spend.get(key) || 0) + value);
+      }
+      if (toISTDateKey(tx.date || "") === todayIso) totals[tx.type === "income" ? "todayIncome" : "todayExpense"] += value;
+    }
+    return { ...totals, localTopSpend: [...spend].sort((a, b) => b[1] - a[1])[0] };
+  }, [allTransactions, todayIso]);
+  const balance = Math.round((income - expense) * 100) / 100;
   const topSpendCategory = insights?.topCategory && Number(insights.amount) > 0 ? insights.topCategory : localTopSpend?.[0] || "Other";
   const topSpendAmount = insights?.topCategory && Number(insights.amount) > 0 ? Number(insights.amount) : localTopSpend?.[1] || 0;
   const topSpendPercent = expense > 0 ? Math.round((topSpendAmount / expense) * 100) : 0;
 
-  const todayIso = toISTDateKey();
-  const todayIncome = allTransactions.filter((x) => x.type === "income" && toISTDateKey(x.date || "") === todayIso).reduce((a, b) => a + Number(b.amount), 0);
-  const todayExpense = allTransactions.filter((x) => x.type === "expense" && toISTDateKey(x.date || "") === todayIso).reduce((a, b) => a + Number(b.amount), 0);
-
-  const fmtMoney = (val) => (hideBalance ? "₹••••" : `₹${Number(val || 0).toLocaleString("en-IN")}`);
+  const fmtMoney = (val) => (hideBalance ? "₹••••" : `₹${Number(val || 0).toLocaleString("en-IN", {maximumFractionDigits: 2})}`);
   const fmtInsightMoney = (val) => (hideBalance ? "₹••••" : `₹${Number(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
   const spendPercent = income > 0 ? Math.min(100, Math.round((expense / income) * 100)) : expense > 0 ? 100 : 0;
   const savePercent = 100 - spendPercent;
@@ -1481,7 +1760,7 @@ function App() {
             </div>
           )}
           <div className="insight-action-chips">
-            {topSpendAmount > 0 && <span className="insight-action-chip">{categoryEmoji(topSpendCategory)} {topSpendLabel}</span>}
+            {topSpendAmount > 0 && <span className="insight-action-chip"><img src={getCategoryIcon(topSpendCategory) || getCategoryIcon("Other")} alt="" width="18" height="18"/> {topSpendLabel}</span>}
             {pending > 0 ? <button type="button" className="insight-action-chip insight-pending-chip" onClick={viewPendingTransactions}>{pendingLabel}</button> : <span className="insight-action-chip">{todayLabel}</span>}
           </div>
         </div>
@@ -1496,53 +1775,75 @@ function App() {
     </div>
   ) : null;
 
-  const renderDeviceIcon = (type) => type === "mobile" ? <Smartphone size={20} color="#2563eb" /> : type === "tablet" ? <Tablet size={20} color="#7c3aed" /> : <Monitor size={20} color="#0f172a" />;
+  const renderDeviceIcon = (type) => type === "mobile" ? <Smartphone size={20} color="var(--accent)" /> : type === "tablet" ? <Tablet size={20} color="var(--accent)" /> : <Monitor size={20} color="var(--accent)" />;
 
   const renderTransactionRow = (tx) => {
     const txId = tx._id || tx.id;
     const isInc = tx.type === "income", isExp = tx.type === "expense";
     const txCategory = tx.category || "Other";
+    const txCategoryIcon = getCategoryIcon(txCategory);
+    const categoryVisual = txCategoryIcon
+      ? <img className="category-badge-icon" src={txCategoryIcon} alt="" />
+      : <span aria-hidden="true">{categoryEmoji(txCategory)}</span>;
+    const txPaymentMethod = tx.type === "pending" ? null : tx.payment_method
+      || tx.paymentMethod
+      || getStoredPaymentMethod(tx, paymentMethodsById);
+    const paymentInfo = txPaymentMethod ? getPaymentMethodInfo(txPaymentMethod, language) : null;
     const dupTitle = isDuplicateCategoryTitle(tx.title, txCategory, language);
     const bgColor = isInc ? "rgba(240, 253, 244, 0.86)" : isExp ? "rgba(254, 242, 242, 0.86)" : "rgba(255, 251, 235, 0.88)";
     const borderColor = isInc ? "#10b981" : isExp ? "#ef4444" : "#f59e0b";
 
     return (
-      <div key={txId} className="history-item" style={{ backgroundColor: bgColor, border: "1px solid rgba(255,255,255,0.88)", borderLeft: `5px solid ${borderColor}` }}>
+      <div key={txId} className="history-item" data-kind={tx.type} style={{ backgroundColor: bgColor, border: "1px solid rgba(255,255,255,0.88)", borderLeft: `5px solid ${borderColor}` }}>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <div className="history-amount" style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <b style={{ color: borderColor, fontSize: "1.12rem" }}>{isInc ? "+" : isExp ? "-" : "⏳"} {fmtMoney(tx.amount)}</b>
             <span style={{ backgroundColor: borderColor, color: "white", padding: "2px 7px", borderRadius: "6px", fontSize: "0.65rem", fontWeight: "800" }}>
               {isInc ? translate(language, "received").toUpperCase() : isExp ? translate(language, "paid").toUpperCase() : translate(language, "pending").toUpperCase()}
             </span>
           </div>
-          <div style={{ color: "#0f172a", fontSize: "0.94rem", marginTop: "4px", fontWeight: "700", wordBreak: "break-word" }}>
+          <div className="history-item-title" style={{ color: "#0f172a", fontSize: "0.94rem", marginTop: "4px", fontWeight: "700", wordBreak: "break-word" }}>
             {dupTitle ? (
-              <span style={{ background: "rgba(255,255,255,0.92)", padding: "3px 9px", borderRadius: "999px", fontSize: "0.78rem", color: "#334155", border: "1px solid #e2e8f0", fontWeight: "700" }}>{categoryEmoji(txCategory)} {translateCategory(language, txCategory)}</span>
+              <span className="history-category-badge" style={{ background: "rgba(255,255,255,0.92)", padding: "3px 9px", borderRadius: "999px", fontSize: "0.78rem", color: "#334155", border: "1px solid #e2e8f0", fontWeight: "700" }}>{categoryVisual} {translateCategory(language, txCategory)}</span>
             ) : (
-              <>{tx.title}<span style={{ background: "rgba(255,255,255,0.92)", padding: "2px 8px", borderRadius: "999px", fontSize: "0.72rem", marginLeft: "6px", color: "#475569", border: "1px solid #e2e8f0", fontWeight: "600" }}>{categoryEmoji(txCategory)} {translateCategory(language, txCategory)}</span></>
+              <>{tx.title}<span className="history-category-badge" style={{ background: "rgba(255,255,255,0.92)", padding: "2px 8px", borderRadius: "999px", fontSize: "0.72rem", marginLeft: "6px", color: "#475569", border: "1px solid #e2e8f0", fontWeight: "600" }}>{categoryVisual} {translateCategory(language, txCategory)}</span></>
             )}
           </div>
-          {tx.remark && (
-            <div style={{ display: "flex", alignItems: "flex-start", gap: "5px", marginTop: "4px", fontSize: "0.78rem", color: "#475569", fontWeight: "600", wordBreak: "break-word", lineHeight: "1.35" }}>
+          {tx.remark && historyActionMenuId === txId && (
+            <div className="history-item-remark" style={{ display: "flex", alignItems: "flex-start", gap: "5px", marginTop: "4px", fontSize: "0.78rem", color: "#475569", fontWeight: "600", wordBreak: "break-word", lineHeight: "1.35" }}>
               <MessageSquare size={12} style={{ marginTop: "2px", flexShrink: 0, color: "#64748b" }} /><span>{tx.remark}</span>
             </div>
           )}
-          <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px", fontWeight: "600" }}>{formatDate(tx.date)}</div>
+          <div className="history-item-meta">
+            <span>{formatDate(tx.date)}</span>
+            {paymentInfo && <span className={`history-payment-badge payment-brand-${paymentInfo.id || "cash"}`}><span className="payment-brand-mark" aria-hidden="true">{paymentInfo.icon ? <img src={paymentInfo.icon} alt="" /> : paymentInfo.mark}</span>{paymentInfo.label}</span>}
+          </div>
         </div>
-        <div className="history-item-actions">
-          <button title={translate(language, "downloadReceiptJpg")} disabled={exportingFormat !== ""} onClick={() => { if (isMobileDevice() && supportsReceiptFileShare()) setReceiptActionMenuId((cur) => (cur === txId ? null : txId)); else { setReceiptActionMenuId(null); trackPmFeature("jpg_receipt_downloaded"); downloadSingleReceiptJpg(tx, "download"); } }} style={{ border: "1px solid #a7f3d0", background: "#fff", color: "#059669", borderRadius: "10px", padding: "8px 9px", minHeight: "38px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}><ImageIcon size={14} /></button>
-          {receiptActionMenuId === txId && (
-            <div className="receipt-action-menu" role="group" aria-label={translate(language, "downloadReceiptJpg")}>
-              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setReceiptActionMenuId(null); trackPmFeature("jpg_receipt_downloaded"); downloadSingleReceiptJpg(tx, "share"); }}><Share2 size={14} /> {t("shareReceipt")}</button>
-              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setReceiptActionMenuId(null); trackPmFeature("jpg_receipt_downloaded"); downloadSingleReceiptJpg(tx, "download"); }}><ImageIcon size={14} /> {t("saveReceiptJpg")}</button>
-            </div>
-          )}
-          <button title="Edit" onClick={() => handleEdit(tx)} style={{ border: "1px solid #bfdbfe", background: "#fff", color: "#2563eb", borderRadius: "10px", padding: "8px 9px", minHeight: "38px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}><Edit2 size={14} /></button>
-          <button title="Delete" onClick={() => deleteTransaction(txId)} style={{ border: "1px solid #fecaca", background: "#fff", color: "#dc2626", borderRadius: "10px", padding: "8px 9px", minHeight: "38px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}><Trash2 size={14} /></button>
-          {!isInc && !isExp && (
-            <div className="pending-settlement-actions">
-              <button type="button" disabled={settlingTransactionId === txId} onClick={() => settlePendingTransaction(tx, "income")}>{settlingTransactionId === txId ? "…" : translate(language, "receivedAction")}</button>
-              <button type="button" disabled={settlingTransactionId === txId} onClick={() => settlePendingTransaction(tx, "expense")}>{settlingTransactionId === txId ? "…" : translate(language, "paidAction")}</button>
+        <div className={`history-item-actions${historyActionMenuId === txId ? " is-open" : ""}`}>
+          <button
+            type="button"
+            className="history-action-toggle"
+            aria-label={`${t("historyActions")}: ${tx.title || translateCategory(language, txCategory)}`}
+            aria-expanded={historyActionMenuId === txId}
+            onClick={() => setHistoryActionMenuId((current) => current === txId ? null : txId)}
+          >
+            <MoreVertical size={17} /> <span>{t("historyActions")}</span>
+          </button>
+          {historyActionMenuId === txId && (
+            <div className="history-action-menu" role="group" aria-label={`${t("historyActions")}: ${tx.title || translateCategory(language, txCategory)}`} onKeyDown={(event) => event.key === "Escape" && setHistoryActionMenuId(null)}>
+              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setHistoryActionMenuId(null); downloadSingleReceiptJpg(tx, "share"); }}><Share2 size={14} /> {t("shareReceipt")}</button>
+              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setHistoryActionMenuId(null); downloadSingleReceiptJpg(tx, "download"); }}><ImageIcon size={14} /> {t("saveReceiptJpg")}</button>
+              <button type="button" disabled={!!exportingFormat} onClick={() => { setHistoryActionMenuId(null); setPreview(tx); }}>
+                <Eye size={14}/>{language === "te" ? "రసీదు చూడండి" : "Preview"}
+              </button>
+              <button type="button" onClick={() => { setHistoryActionMenuId(null); handleEdit(tx); }}><Edit2 size={14} /> {language === "te" ? "సవరించు" : "Edit"}</button>
+              <button type="button" className="history-action-delete" onClick={() => { setHistoryActionMenuId(null); deleteTransaction(txId); }}><Trash2 size={14} /> {language === "te" ? "తొలగించు" : "Delete"}</button>
+              {tx.type === "pending" && (
+                <div className="pending-settlement-actions">
+                  <button type="button" disabled={!!settlingTransactionId} onClick={() => { setHistoryActionMenuId(null); settlePendingTransaction(tx, "income"); }}>{settlingTransactionId === txId ? "…" : translate(language, "receivedAction")}</button>
+                  <button type="button" disabled={!!settlingTransactionId} onClick={() => { setHistoryActionMenuId(null); settlePendingTransaction(tx, "expense"); }}>{settlingTransactionId === txId ? "…" : translate(language, "paidAction")}</button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1550,8 +1851,12 @@ function App() {
     );
   };
 
-  if (isMaintenanceMode) return <MaintenanceScreen />;
-  if (isAdminView) return <AdminCommandCenter token={token} onBack={() => setIsAdminView(false)} />;
+
+  if (isAdminView) return (
+    <div className={animationsEnabled ? "app-shell admin-view" : "app-shell admin-view no-anim"} data-perf={performanceTier} data-appearance={activeAppearance}>
+      <AdminCommandCenter token={token} onBack={() => setIsAdminView(false)} />
+    </div>
+  );
   if (token && serverOffline) return <ServerOfflineScreen onRetry={() => fetchAllData(true)} />;
   if (isAppLoading && !token) return <div style={smStyles.container}>{renderToast()}<GiantSpinningCoin frontTitle1="SUBHAMS" frontTitle2="PMMS" frontSubtitle="LOADING" backIcon="₹" backSubtitle="Please Wait" /><p className="boot-loading-caption">{t("loadingSecureData")}</p></div>;
   if (token && isAppLocked) return <>{renderToast()}<AppLockScreen onUnlock={handleAppUnlock} /></>;
@@ -1568,7 +1873,7 @@ function App() {
       { icon: "🌿", title: t("guideAdaptiveTitle"), description: t("guideAdaptiveDescription") },
     ];
     return (
-      <div className={!animationsEnabled || performanceTier === "lite" ? "no-anim" : ""} data-perf={performanceTier} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "radial-gradient(circle at 15% 20%, #1e3a8a 0%, #0f172a 48%, #020617 100%)", padding: "22px 14px", position: "relative", overflow: "hidden" }}>
+      <div className={!animationsEnabled ? "no-anim" : ""} data-perf={performanceTier} data-appearance={activeAppearance} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "radial-gradient(circle at 15% 20%, #1e3a8a 0%, #0f172a 48%, #020617 100%)", padding: "22px 14px", position: "relative", overflow: "hidden" }}>
         {renderToast()}
         {lockoutTimer > 0 && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(2,6,23,0.96)", zIndex: 9999, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px", textAlign: "center" }}>
@@ -1706,8 +2011,11 @@ function App() {
   const isAdminAccount = Boolean(ADMIN_EMAIL && String(userProfile.email || "").trim().toLowerCase() === ADMIN_EMAIL);
 
   return (
-    <div className={`app-shell${!animationsEnabled || performanceTier === "lite" ? " no-anim" : ""}`} data-perf={performanceTier}>
+    <div className={`app-shell${!animationsEnabled ? " no-anim" : ""}`} data-perf={performanceTier} data-appearance={activeAppearance}>
       {renderToast()}
+      {preview && <ReceiptPreview key={[activeAppearance, hideBalance, language].join("-")} transaction={preview}
+        {...{t, language, hideBalance, downloadSingleReceiptJpg, showToast, trackPmFeature}} onClose={() => setPreview(null)}/>}
+      {exportingFormat && !preview && <div className="export-progress" role="status">{language === "te" ? "JPG సిద్ధమవుతోంది…" : "Preparing JPG…"}</div>}
       <div className="liquid-bg" aria-hidden="true" />
 
       {expiryWarning && <div style={{ position: "fixed", top: 0, left: 0, width: "100%", background: "#ef4444", color: "white", textAlign: "center", padding: "10px", fontSize: "13px", fontWeight: "bold", zIndex: 99999 }}>{expiryWarning}</div>}
@@ -1730,7 +2038,7 @@ function App() {
             <div style={{ textAlign: "left", color: "#334155", fontSize: "14px", lineHeight: "1.9", marginBottom: "20px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Email OTP Verified Login &amp; Actions</div>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Instant Remove &amp; Permanent Block</div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> Local Biometric App Lock</div>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="var(--income)" /> Local Biometric App Lock</div>
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}><Check size={16} color="#10b981" /> One-tap Liquid Glass JPG Receipts</div>
             </div>
             <div style={{ display: "flex", gap: "10px" }}>
@@ -1741,12 +2049,15 @@ function App() {
         </div>
       )}
 
-      <div className="marquee-container"><div className="marquee-text">{t("tickerMessage")}</div></div>
+
 
       <nav className="nav-bar">
         <div className="navbar-brand" onClick={() => setActiveTab("home")}>
-          <h2 className="brand-logo" style={{ fontSize: "1.55rem" }}>Subhams</h2>
-          <button type="button" className="nav-security-coin" title="Subhams Security Protocols" aria-label="Open security protocols" style={{ display: "inline-flex", width: "32px", height: "32px", flexShrink: 0, marginLeft: "8px", padding: 0, perspective: "600px" }} onClick={(e) => { e.stopPropagation(); setShowSecurityFeatures(true); }}>
+          <h2 className="brand-logo">Subhams
+            <small><svg viewBox="0 0 72 10" aria-hidden="true"><path d="M1 3Q17 11 36 5T71 4" stroke="currentColor" strokeWidth="2" fill="none"/></svg>PMMS</small>
+          </h2>
+          <button type="button" className="nav-security-coin" title="Subhams Security Protocols" aria-label="Open security protocols" style={{ display: "inline-flex", width: "32px", height: "32px", flexShrink: 0, marginLeft: "8px", padding: 0, perspective: "600px" }} onClick={(e) => { e.stopPropagation();
+            setShowSecurityFeatures(true); }}>
             <span className="coin-inner" style={{ display: "block", position: "relative", width: "100%", height: "100%", transformStyle: "preserve-3d" }}>
               <span className="coin-front" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", border: "2px solid #fef08a", borderRadius: "50%", background: "linear-gradient(135deg,#fde047 0%,#f59e0b 55%,#b45309 100%)", boxShadow: "0 4px 12px rgba(217,119,6,.35)", color: "#fff", WebkitTextFillColor: "#fff", fontSize: "18px", fontWeight: 900 }}>₹</span>
               <span className="coin-back" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", border: "2px solid #fef08a", borderRadius: "50%", background: "linear-gradient(135deg,#fde047 0%,#f59e0b 55%,#b45309 100%)", boxShadow: "0 4px 12px rgba(217,119,6,.35)", color: "#fff", WebkitTextFillColor: "#fff", fontSize: "6px", fontWeight: 900 }}>PMMS</span>
@@ -1780,14 +2091,14 @@ function App() {
       {/* SETTINGS MODAL */}
       {showProfileModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.62)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, padding: "14px" }}>
-          <div className="fade-up liquid-glass-panel" style={{ background: "rgba(255,255,255,0.96)", borderRadius: "26px", width: "100%", maxWidth: "500px", maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", border: "1.5px solid #fff", boxShadow: "0 28px 60px rgba(0,0,0,0.35)" }}>
+          <div className="fade-up liquid-glass-panel settings-panel" style={{ background: "rgba(255,255,255,0.96)", borderRadius: "26px", width: "100%", maxWidth: "500px", maxHeight: "90dvh", display: "flex", flexDirection: "column", overflow: "hidden", border: "1.5px solid #fff", boxShadow: "0 28px 60px rgba(0,0,0,0.35)" }}>
             <div style={{ padding: "18px 20px 14px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <h2 style={{ margin: 0, fontSize: "19px", display: "flex", alignItems: "center", gap: "8px" }}><Settings size={20} color="#2563eb" /> {t("settings")}</h2>
               <button onClick={() => setShowProfileModal(false)} style={{ background: "#f1f5f9", border: "none", borderRadius: "50%", width: "36px", height: "36px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><X size={18} /></button>
             </div>
             <div style={{ display: "flex", gap: "6px", padding: "10px 18px", background: "rgba(248,250,252,0.85)", borderBottom: "1px solid #e2e8f0" }}>
               {[{ id: "profile", label: t("profile"), icon: <User size={14} /> }, { id: "alerts", label: t("alerts"), icon: <Bell size={14} /> }, { id: "security", label: t("devicesSecurity"), icon: <Shield size={14} /> }].map((tab) => (
-                <button key={tab.id} onClick={() => { setSettingsTab(tab.id); if (tab.id === "security") fetchSessions(); }} style={{ flex: 1, padding: "9px 6px", borderRadius: "10px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px", background: settingsTab === tab.id ? "#0f172a" : "transparent", color: settingsTab === tab.id ? "#fff" : "#64748b" }}>{tab.icon} {tab.label}</button>
+                <button key={tab.id} className={`settings-tab${settingsTab === tab.id ? " is-active" : ""}`} onClick={() => { setSettingsTab(tab.id); if (tab.id === "security") fetchSessions(); }} style={{ flex: 1, padding: "9px 6px", borderRadius: "10px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px", background: settingsTab === tab.id ? "#0f172a" : "transparent", color: settingsTab === tab.id ? "#fff" : "#64748b" }}>{tab.icon} {tab.label}</button>
               ))}
             </div>
 
@@ -1796,12 +2107,12 @@ function App() {
                 <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <div>
                     <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "block" }}>{t("registeredEmail")}</label>
-                    <div style={{ padding: "12px 14px", background: "#f1f5f9", borderRadius: "11px", color: "#475569", fontSize: "14px", border: "1px dashed #cbd5e1", display: "flex", alignItems: "center", gap: "8px", wordBreak: "break-all" }}><Mail size={15} style={{ flexShrink: 0 }} /> {userProfile.email || "Authenticated"}</div>
+                    <div className="settings-readonly-field" style={{ padding: "12px 14px", background: "#f1f5f9", borderRadius: "11px", color: "#475569", fontSize: "14px", border: "1px dashed #cbd5e1", display: "flex", alignItems: "center", gap: "8px", wordBreak: "break-all" }}><Mail size={15} style={{ flexShrink: 0 }} /> {userProfile.email || "Authenticated"}</div>
                   </div>
                   {userProfile.login_username && (
                     <div>
                       <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", marginBottom: "6px", display: "block" }}>{language === "te" ? "లాగిన్ యూజర్‌నేమ్ (శాశ్వతం)" : "Login Username (Permanent)"}</label>
-                      <div style={{ padding: "10px 14px", background: "#f1f5f9", borderRadius: "11px", color: "#475569", fontSize: "14px", border: "1px dashed #cbd5e1" }}>@{userProfile.login_username}</div>
+                      <div className="settings-readonly-field" style={{ padding: "10px 14px", background: "#f1f5f9", borderRadius: "11px", color: "#475569", fontSize: "14px", border: "1px dashed #cbd5e1" }}>@{userProfile.login_username}</div>
                     </div>
                   )}
                   <div>
@@ -1814,19 +2125,52 @@ function App() {
                     <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>{t("language")}</label>
                     <select className="input-field" value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)}><option value="en">English</option><option value="te">తెలుగు (Telugu)</option></select>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 14px", background: "#f8fafc", borderRadius: "13px", border: "1px solid #e2e8f0" }}>
-                    <div><p style={{ margin: 0, fontSize: "13.5px", fontWeight: "800" }}>{t("animations")}</p><p style={{ margin: "2px 0 0 0", fontSize: "11.5px", color: "#64748b" }}>{t("batterySaver")}</p></div>
-                    <button onClick={toggleAnimations} style={{ padding: "7px 14px", background: animationsEnabled ? "#10b981" : "#94a3b8", color: "white", border: "none", borderRadius: "999px", fontWeight: "800", cursor: "pointer", fontSize: "12px" }}>{animationsEnabled ? "ON" : "OFF"}</button>
+                  <div className="performance-setting launch-setting">
+                    <label><input type="checkbox" checked={quickLaunch} onChange={event => {
+                      const next = event.target.checked;
+                      localStorage.setItem("pmms_quick_launch", next ? "1" : "0");
+                      setQuickLaunch(next);
+                    }}/>
+                      {language === "te" ? "ఫోన్‌లో తెరిచిన వెంటనే త్వరిత నమోదు చూపించు" : "Open Quick Add on phone launch"}
+                    </label>
+                    <p>{language === "te" ? "మద్దతు ఉన్న ఫోన్లలో PMMS ఐకాన్‌ను నొక్కి పట్టుకుని Quick Add ఎంచుకోండి. సేవ్ చేయడానికి కనెక్షన్ అవసరం." : "On supported phones, long-press the installed PMMS icon and choose Quick Add. Saving needs a connection."}</p>
                   </div>
-                  <div className="performance-setting">
+                  <div className="performance-setting motion-setting">
+                    <label htmlFor="motion-mode">{t("animations")}</label>
+                    <div className="motion-options">
+                      <select id="motion-mode" className="input-field" value={motion} onChange={e => chooseMotion(e.target.value)}>
+                        <option value="auto">{language === "te" ? "ఆటో" : "Auto"}</option>
+                        <option value="on">{language === "te" ? "ఆన్" : "On"}</option>
+                        <option value="off">{language === "te" ? "ఆఫ్" : "Off"}</option>
+                      </select>
+                      <button type="button" className={animationsEnabled ? "animation-on-indicator" : ""} aria-label={t("animations")} aria-pressed={animationsEnabled} disabled={reduced}
+                        onClick={() => chooseMotion(animationsEnabled ? "off" : "on")}>{animationsEnabled && <span key={motion} className="demo-coin" aria-hidden="true">₹</span>}{animationsEnabled ? "ON" : "OFF"}</button>
+                    </div>
+                    <p>{reduced ? (language === "te" ? "పరికరంలో కదలికలు తగ్గించబడ్డాయి" : "Reduced motion is enabled on your device.")
+                      : low && motion === "auto" ? (language === "te" ? "బ్యాటరీ తక్కువగా ఉంది. ఛార్జ్ చేస్తే మళ్లీ మొదలవుతాయి." : "Paused for low battery. Plug in to resume.")
+                      : language === "te" ? "ఆటోలో ఛార్జింగ్ లేకుండా బ్యాటరీ 20% లేదా తక్కువ ఉంటే ఆగుతాయి." : "Auto pauses effects at 20% battery or less while unplugged, when battery data is available."}</p>
+                  </div>
+                  <div className={`performance-setting${performanceMotionTick ? ` performance-mode-feedback-${performanceMotionTick % 2 ? "a" : "b"}` : ""}`}>
                     <label htmlFor="device-performance-mode">{t("devicePerformance")}</label>
                     <select id="device-performance-mode" className="input-field" value={performancePreference} onChange={changePerformancePreference}>
                       <option value="auto">{t("performanceAuto")}</option>
                       <option value="smooth">{t("performanceSmooth")}</option>
                       <option value="lite">{t("performanceLite")}</option>
                     </select>
-                    <p>{t("activePerformance").replace("{mode}", performanceTier === "lite" ? t("performanceLite") : t("performanceSmooth"))}</p>
+                    <p className="performance-help">{t("performanceHelp")}</p>
                   </div>
+                  <div className="appearance-setting">
+                    <label htmlFor="appearance-mode">{t("appearance")}</label>
+                    <select id="appearance-mode" className="input-field" value={appearanceMode} onChange={changeAppearancePreference}>
+                      {APPEARANCE_MODES.map((mode) => (
+                        <option key={mode} value={mode}>
+                          {mode === "auto" ? t("appearanceAuto") : mode === "sky" ? t("appearanceSky") : t("appearanceMidnight")}
+                        </option>
+                      ))}
+                    </select>
+                    <p>{appearanceMode === "auto" ? t("autoAppearanceHint") : `${t("appearanceManualHint")} ${activeAppearance === "sky" ? t("appearanceSky") : t("appearanceMidnight")}`}</p>
+                  </div>
+                  <button type="button" className="settings-share-button" onClick={() => setShareLinkOpen(true)}><Share2 size={16} /> {t("shareOrCopyLink")}</button>
 
                   {/* RATE SUBHAMS PMMS (CSAT) */}
                   <div style={{ padding: "14px", background: "#fffbeb", borderRadius: "14px", border: "1px solid #fde68a" }}>
@@ -1862,9 +2206,9 @@ function App() {
 
             {settingsTab === "alerts" && (
   <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
-    <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "15px", border: "1px solid #e2e8f0" }}>
+    <div style={{ padding: "16px", background: "var(--field)", borderRadius: "15px", border: "1px solid var(--edge)" }}>
       <h3 style={{ margin: "0 0 6px 0", fontSize: "15px" }}>Smart Daily Reminders</h3>
-      <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>
+      <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 14px 0" }}>
         Get 8 PM daily reminders and budget alerts in English or Telugu.
       </p>
 
@@ -1875,10 +2219,10 @@ function App() {
               display: "flex",
               alignItems: "center",
               gap: "8px",
-              background: userProfile.silent_mode ? "#fef3c7" : "#f0fdf4",
+              background: userProfile.silent_mode ? "var(--warn-bg)" : "var(--ok-bg)",
               padding: "10px 12px",
               borderRadius: "10px",
-              color: userProfile.silent_mode ? "#b45309" : "#047857",
+              color: userProfile.silent_mode ? "var(--warn-text)" : "var(--income)",
               fontWeight: "700",
               fontSize: "13px",
             }}
@@ -1896,7 +2240,7 @@ function App() {
               style={{
                 flex: 1,
                 padding: "10px",
-                background: userProfile.silent_mode ? "#10b981" : "#f59e0b",
+                background: userProfile.silent_mode ? "#08754d" : "#995200",
                 color: "white",
                 border: "none",
                 borderRadius: "10px",
@@ -1913,7 +2257,7 @@ function App() {
               style={{
                 flex: 1,
                 padding: "10px",
-                background: "#ef4444",
+                background: "#bb1835",
                 color: "white",
                 border: "none",
                 borderRadius: "10px",
@@ -1933,7 +2277,7 @@ function App() {
           style={{
             width: "100%",
             padding: "12px",
-            background: "#f59e0b",
+            background: "#995200",
             color: "white",
             border: "none",
             borderRadius: "11px",
@@ -1961,7 +2305,7 @@ function App() {
           >
             {language === "te" ? "📲 ముందుగా యాప్ ఇన్‌స్టాల్ చేయండి" : "📲 Install App to Enable Notifications"}
           </button>
-          <p style={{ fontSize: "12px", color: "#64748b", margin: 0 }}></p>
+          <p style={{ fontSize: "12px", color: "var(--muted)", margin: 0 }}></p>
         </div>
       )}
     </div>
@@ -1972,22 +2316,22 @@ function App() {
         justifyContent: "space-between",
         alignItems: "center",
         padding: "14px 16px",
-        background: "#f8fafc",
+        background: "var(--field)",
         borderRadius: "15px",
-        border: "1px solid #e2e8f0",
+        border: "1px solid var(--edge)",
       }}
     >
       <div>
         <p style={{ margin: 0, fontSize: "14px", fontWeight: "800" }}>Offline Email Reports</p>
-        <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748b" }}>
+        <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "var(--muted)" }}>
           Receive summary emails when inactive
         </p>
       </div>
       <button
-        onClick={() => toggleEmailDigest(!userProfile.email_digest_enabled)}
+        onClick={() => toggleEmailDigest(userProfile.email_digest_enabled === false)}
         style={{
           padding: "7px 16px",
-          background: userProfile.email_digest_enabled !== false ? "#10b981" : "#cbd5e1",
+          background: userProfile.email_digest_enabled !== false ? "#08754d" : "#475569",
           color: "white",
           border: "none",
           borderRadius: "999px",
@@ -2005,69 +2349,69 @@ function App() {
               {settingsTab === "security" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
                   {securityChallenge && (
-                    <div className="fade-up" style={{ background: "#eff6ff", border: "2px solid #2563eb", borderRadius: "15px", padding: "15px" }}>
+                    <div className="fade-up" style={{ background: "var(--tint)", border: "2px solid #2563eb", borderRadius: "15px", padding: "15px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                        <span style={{ fontSize: "13px", fontWeight: "800", color: "#1e3a8a", display: "flex", alignItems: "center", gap: "6px" }}><Key size={15} /> Email OTP Required</span>
-                        <X size={16} color="#64748b" style={{ cursor: "pointer" }} onClick={() => { setSecurityChallenge(null); setSecurityOtp(""); }} />
+                        <span style={{ fontSize: "13px", fontWeight: "800", color: "var(--accent)", display: "flex", alignItems: "center", gap: "6px" }}><Key size={15} /> Email OTP Required</span>
+                        <X size={16} color="var(--muted)" style={{ cursor: "pointer" }} onClick={() => { setSecurityChallenge(null); setSecurityOtp(""); }} />
                       </div>
-                      <p style={{ margin: "0 0 10px 0", fontSize: "12px", color: "#1e40af", lineHeight: "1.5" }}>Action: <b>{SECURITY_ACTION_LABELS[securityChallenge.action]}</b>{securityChallenge.deviceName ? ` (${securityChallenge.deviceName})` : ""}<br />Code sent to <b>{securityChallenge.maskedEmail}</b>.</p>
+                      <p style={{ margin: "0 0 10px 0", fontSize: "12px", color: "var(--ink)", lineHeight: "1.5" }}>Action: <b>{SECURITY_ACTION_LABELS[securityChallenge.action]}</b>{securityChallenge.deviceName ? ` (${securityChallenge.deviceName})` : ""}<br />Code sent to <b>{securityChallenge.maskedEmail}</b>.</p>
                       <input className="input-field" style={{ fontSize: "22px", letterSpacing: "8px", textAlign: "center", fontWeight: "900", marginBottom: "10px" }} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={securityOtp} onChange={(e) => setSecurityOtp(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && confirmSecurityChallenge()} />
                       <div style={{ display: "flex", gap: "8px" }}>
-                        <button disabled={securityBusy} onClick={confirmSecurityChallenge} style={{ flex: 1, padding: "11px", background: "#10b981", color: "white", border: "none", borderRadius: "10px", fontWeight: "800", cursor: "pointer", fontSize: "13px" }}>{securityBusy ? "Checking..." : "Confirm Action"}</button>
-                        <button disabled={securityBusy || securityCooldown > 0} onClick={() => startSecurityAction(securityChallenge.action, securityChallenge.sessionId, securityChallenge.deviceName)} style={{ padding: "11px 12px", background: "white", color: securityCooldown > 0 ? "#94a3b8" : "#2563eb", border: "1px solid #cbd5e1", borderRadius: "10px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>{securityCooldown > 0 ? `${securityCooldown}s` : "Resend"}</button>
+                        <button disabled={securityBusy} onClick={confirmSecurityChallenge} style={{ flex: 1, padding: "11px", background: "#08754d", color: "white", border: "none", borderRadius: "10px", fontWeight: "800", cursor: "pointer", fontSize: "13px" }}>{securityBusy ? "Checking..." : "Confirm Action"}</button>
+                        <button disabled={securityBusy || securityCooldown > 0} onClick={() => startSecurityAction(securityChallenge.action, securityChallenge.sessionId, securityChallenge.deviceName)} style={{ padding: "11px 12px", background: "var(--field)", color: securityCooldown > 0 ? "var(--muted)" : "var(--accent)", border: "1px solid var(--edge)", borderRadius: "10px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>{securityCooldown > 0 ? `${securityCooldown}s` : "Resend"}</button>
                       </div>
                     </div>
                   )}
 
-                  <div style={{ padding: "13px 15px", borderRadius: "14px", background: isGoogleUser ? "#eff6ff" : "#f0fdf4", border: `1px solid ${isGoogleUser ? "#bfdbfe" : "#bbf7d0"}` }}>
-                    <div style={{ fontSize: "13px", fontWeight: "800", color: isGoogleUser ? "#1e3a8a" : "#065f46", display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}><Shield size={15} color={isGoogleUser ? "#2563eb" : "#10b981"} />{isGoogleUser ? "Private Google Access" : "Email OTP Protected Account"}</div>
-                    <p style={{ margin: 0, fontSize: "12px", color: "#334155", lineHeight: "1.5" }}>{isGoogleUser ? "This account signs in privately through Google. You can Remove or Block any device below using an instant email code." : "Every sign-in requires your password plus a 6-digit email code. Manage signed-in devices anytime below."}</p>
+                  <div style={{ padding: "13px 15px", borderRadius: "14px", background: isGoogleUser ? "var(--tint)" : "var(--ok-bg)", border: `1px solid ${isGoogleUser ? "var(--edge)" : "var(--edge)"}` }}>
+                    <div style={{ fontSize: "13px", fontWeight: "800", color: isGoogleUser ? "var(--accent)" : "var(--income)", display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}><Shield size={15} color={isGoogleUser ? "#2563eb" : "#10b981"} />{isGoogleUser ? "Private Google Access" : "Email OTP Protected Account"}</div>
+                    <p style={{ margin: 0, fontSize: "12px", color: "var(--ink)", lineHeight: "1.5" }}>{isGoogleUser ? "This account signs in privately through Google. You can Remove or Block any device below using an instant email code." : "Every sign-in requires your password plus a 6-digit email code. Manage signed-in devices anytime below."}</p>
                   </div>
 
                   <div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                       <h3 style={{ margin: 0, fontSize: "14px" }}>Signed-in Devices ({sessions.length})</h3>
-                      <button onClick={fetchSessions} disabled={sessionsLoading} style={{ background: "#f1f5f9", border: "none", borderRadius: "8px", padding: "6px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}><RefreshCw size={13} className={sessionsLoading ? "spin-icon" : ""} /> Refresh</button>
+                      <button onClick={fetchSessions} disabled={sessionsLoading} style={{ background: "var(--tint)", color: "var(--ink)", border: "none", borderRadius: "8px", padding: "6px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}><RefreshCw size={13} className={sessionsLoading ? "spin-icon" : ""} /> Refresh</button>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                       {sessions.map((s) => (
-                        <div key={s.id} style={{ padding: "12px 13px", borderRadius: "13px", background: s.isCurrent ? "#f8fafc" : "#fff", border: `1px solid ${s.isCurrent ? "#93c5fd" : "#e2e8f0"}`, display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <div key={s.id} style={{ padding: "12px 13px", borderRadius: "13px", background: s.isCurrent ? "var(--field)" : "var(--field)", border: `1px solid ${s.isCurrent ? "var(--accent)" : "var(--edge)"}`, display: "flex", flexDirection: "column", gap: "10px" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                            <div style={{ background: "#f1f5f9", padding: "9px", borderRadius: "10px" }}>{renderDeviceIcon(s.deviceType)}</div>
+                            <div style={{ background: "var(--tint)", padding: "9px", borderRadius: "10px" }}>{renderDeviceIcon(s.deviceType)}</div>
                             <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}><span style={{ fontWeight: "800", fontSize: "13px" }}>{s.deviceName}</span>{s.isCurrent && <span style={{ fontSize: "10px", fontWeight: "800", background: "#dcfce7", color: "#15803d", padding: "2px 7px", borderRadius: "999px" }}>This Device</span>}</div>
-                              <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>{s.city || s.ipMasked || "Unknown"} • {formatRelativeTime(s.lastActive)}</div>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}><span style={{ fontWeight: "800", fontSize: "13px" }}>{s.deviceName}</span>{s.isCurrent && <span style={{ fontSize: "10px", fontWeight: "800", background: "var(--ok-bg)", color: "var(--income)", padding: "2px 7px", borderRadius: "999px" }}>This Device</span>}</div>
+                              <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: "3px" }}>{s.city || s.ipMasked || "Unknown"} • {formatRelativeTime(s.lastActive)}</div>
                             </div>
                           </div>
                           {!s.isCurrent && (
                             <div style={{ display: "flex", gap: "8px" }}>
-                              <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("remove_device", s.id, s.deviceName)} style={{ flex: 1, padding: "8px", background: "#f8fafc", color: "#0f172a", border: "1px solid #cbd5e1", borderRadius: "9px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}>Remove (Logout)</button>
-                              <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("block_device", s.id, s.deviceName)} style={{ flex: 1, padding: "8px", background: "#fef2f2", color: "#dc2626", border: "1px solid #fecaca", borderRadius: "9px", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px" }}><Ban size={13} /> Block Device</button>
+                              <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("remove_device", s.id, s.deviceName)} style={{ flex: 1, padding: "8px", background: "var(--field)", color: "var(--ink)", border: "1px solid var(--edge)", borderRadius: "9px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}>Remove (Logout)</button>
+                              <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("block_device", s.id, s.deviceName)} style={{ flex: 1, padding: "8px", background: "var(--bad-bg)", color: "var(--expense)", border: "1px solid var(--edge)", borderRadius: "9px", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "5px" }}><Ban size={13} /> Block Device</button>
                             </div>
                           )}
                         </div>
                       ))}
                     </div>
-                    {otherDevicesCount > 0 && <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("remove_others")} style={{ width: "100%", marginTop: "12px", padding: "11px", background: "#dc2626", color: "white", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "7px" }}><AlertTriangle size={15} /> Log Out All Other Devices ({otherDevicesCount})</button>}
+                    {otherDevicesCount > 0 && <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("remove_others")} style={{ width: "100%", marginTop: "12px", padding: "11px", background: "#b42336", color: "white", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "7px" }}><AlertTriangle size={15} /> Log Out All Other Devices ({otherDevicesCount})</button>}
                   </div>
 
                   {blockedDevices.length > 0 && (
                     <div>
-                      <h3 style={{ margin: "0 0 8px 0", fontSize: "14px", color: "#991b1b", display: "flex", alignItems: "center", gap: "6px" }}><Ban size={15} /> Blocked Devices ({blockedDevices.length})</h3>
+                      <h3 style={{ margin: "0 0 8px 0", fontSize: "14px", color: "var(--expense)", display: "flex", alignItems: "center", gap: "6px" }}><Ban size={15} /> Blocked Devices ({blockedDevices.length})</h3>
                       <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                         {blockedDevices.map((b) => (
-                          <div key={b.id} style={{ padding: "11px 13px", borderRadius: "12px", background: "#fef2f2", border: "1px solid #fecaca", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
-                            <div><div style={{ fontWeight: "800", fontSize: "13px", color: "#991b1b" }}>{b.deviceName}</div><div style={{ fontSize: "11px", color: "#b91c1c" }}>{b.city || b.ipMasked || "Blocked"} • {formatDate(b.blockedAt)}</div></div>
-                            <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("unblock_device", b.id, b.deviceName)} style={{ padding: "7px 12px", background: "#fff", color: "#0f172a", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}>Unblock</button>
+                          <div key={b.id} style={{ padding: "11px 13px", borderRadius: "12px", background: "var(--bad-bg)", border: "1px solid var(--edge)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
+                            <div><div style={{ fontWeight: "800", fontSize: "13px", color: "var(--expense)" }}>{b.deviceName}</div><div style={{ fontSize: "11px", color: "var(--expense)" }}>{b.city || b.ipMasked || "Blocked"} • {formatDate(b.blockedAt)}</div></div>
+                            <button disabled={securityBusy || !!securityChallenge} onClick={() => startSecurityAction("unblock_device", b.id, b.deviceName)} style={{ padding: "7px 12px", background: "var(--field)", color: "var(--ink)", border: "1px solid var(--edge)", borderRadius: "8px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}>Unblock</button>
                           </div>
                         ))}
                       </div>
                     </div>
                   )}
 
-                  <div style={{ padding: "14px", background: "#f8fafc", borderRadius: "13px", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div><div style={{ fontSize: "13px", fontWeight: "800", display: "flex", alignItems: "center", gap: "6px" }}><Fingerprint size={16} color="#10b981" /> Biometric App Lock</div><div style={{ fontSize: "11px", color: "#64748b" }}>{appLockEnabled ? "Enabled on this device" : "Lock app with fingerprint"}</div></div>
-                    <button onClick={appLockEnabled ? disableAppLock : enableAppLock} style={{ padding: "8px 14px", borderRadius: "9px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", background: appLockEnabled ? "#fee2e2" : "#0f172a", color: appLockEnabled ? "#dc2626" : "#fff" }}>{appLockEnabled ? "Disable" : "Enable"}</button>
+                  <div style={{ padding: "14px", background: "var(--field)", borderRadius: "13px", border: "1px solid var(--edge)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div><div style={{ fontSize: "13px", fontWeight: "800", display: "flex", alignItems: "center", gap: "6px" }}><Fingerprint size={16} color="var(--income)" /> Biometric App Lock</div><div style={{ fontSize: "11px", color: "var(--muted)" }}>{appLockEnabled ? "Enabled on this device" : "Lock app with fingerprint"}</div></div>
+                    <button onClick={appLockEnabled ? disableAppLock : enableAppLock} style={{ padding: "8px 14px", borderRadius: "9px", border: "none", fontSize: "12px", fontWeight: "800", cursor: "pointer", background: appLockEnabled ? "var(--bad-bg)" : "#175ad1", color: appLockEnabled ? "var(--expense)" : "#fff" }}>{appLockEnabled ? "Disable" : "Enable"}</button>
                   </div>
                 </div>
               )}
@@ -2076,11 +2420,36 @@ function App() {
         </div>
       )}
 
+      {shareLinkOpen && (
+        <div className="share-link-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShareLinkOpen(false)}>
+          <section className="share-link-dialog" role="dialog" aria-modal="true" aria-labelledby="share-link-title">
+            <header>
+              <h2 id="share-link-title"><Share2 size={19} /> {t("shareOrCopyLink")}</h2>
+              <button type="button" aria-label={t("close")} onClick={() => setShareLinkOpen(false)}><X size={18} /></button>
+            </header>
+            <label htmlFor="app-share-link">{t("appLink")}</label>
+            <input
+              id="app-share-link"
+              ref={shareLinkInputRef}
+              className="input-field"
+              type="url"
+              readOnly
+              value={window.location.origin}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <div className="share-link-actions">
+              <button type="button" className="share-link-native" onClick={shareAppLink}><Send size={16} /> {t("shareVia")}</button>
+              <button type="button" className="share-link-copy" onClick={copyAppLink}><Copy size={16} /> {t("copyLink")}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* MAIN CONTENT */}
       <div className="container">
         {activeTab === "home" && (
           <div className="fade-up">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+            <div className="home-greeting" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
               <h2 style={{ margin: 0, fontSize: "clamp(1.4rem, 5vw, 1.75rem)", fontWeight: "900" }}>{t("hello")}, <span style={{ color: "#2563eb" }}>{userProfile.username || "User"}</span> 👋</h2>
               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <span style={{ fontSize: "12.5px", fontWeight: "800", background: "rgba(255,255,255,0.84)", border: "1px solid rgba(255,255,255,0.96)", padding: "6px 12px", borderRadius: "999px", color: "#0f172a" }}>
@@ -2092,8 +2461,32 @@ function App() {
               </div>
             </div>
 
-            <CurrencyVault balance={balance} hideBalance={hideBalance} language={language} performanceTier={performanceTier} onTogglePrivacy={togglePrivacyMode} />
+            <div className="action-grid">
+              <div className="summary-column">
+            <BalanceHero spendPercent={spendPercent} theme={activeAppearance} {...{t, language, income, expense, pending, balance, fmtMoney, hideBalance, vaultOpen}}
+              onPrivacy={togglePrivacyMode} onVoice={() => setShowVoiceAssistant(true)}
+              onVault={() => setVaultOpen(open => !open)} onPending={viewPendingTransactions}/>
+            {vaultOpen && <CurrencyVault balance={balance} hideBalance={hideBalance} language={language} performanceTier={performanceTier} onTogglePrivacy={togglePrivacyMode}/>}
 
+              <div className="glass-card recent-panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
+                  <div className="recent-activity-heading">
+                    <h3 style={{ margin: 0, fontSize: "18px" }}>{t("recentActivity")}</h3>
+                    <span className="recent-activity-count">{t("homeRecentCount").replace("{shown}", String(Math.min(3, allTransactions.length))).replace("{total}", String(allTransactions.length))}</span>
+                  </div>
+                  <button onClick={() => setActiveTab("history")} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "7px 14px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("viewAll")} ({allTransactions.length}) <ArrowRight size={14} /></button>
+                </div>
+                {allTransactions.length === 0 ? <p style={{ textAlign: "center", padding: "32px 12px", color: "var(--muted)", fontWeight: "600" }}>{t("emptyHistory")}</p> : <div>{recentActivity.slice(0, 3).map(renderTransactionRow)}</div>}
+              </div>
+              {renderInsightPanel("insights")}
+              </div>
+              {desktopForm && <div ref={formRef} className="glass-card desktop-quick-add">
+                <div className="entry-card-header"><h3 style={{ margin: 0, fontSize: "18px" }}>{editingId ? `✏️ ${language === "te" ? "నమోదు సవరించండి" : "Edit Entry"}` : `➕ ${t("addEntry")}`}</h3></div>
+                <QuickAddForm key={quickAddFormVersion} hideBalance={hideBalance} language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={setTitle} amount={amount} onAmountChange={clearEntryMessages} remark={remark} setRemark={setRemark} category={category} setCategory={setCategory} date={date || todayIso} setDate={setDate} type={entryType} setType={setEntryType} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} balanceLabel={fmtMoney(balance)} onSubmit={handleSubmit} onCancel={cancelEdit} amountInputId="desktop-entry-amount" />
+              </div>}
+            </div>
+
+            <FeatureGuide language={language} onVoice={() => setShowVoiceAssistant(true)}/>
            {!pushEnabled && !reminderBannerDismissed && (
               <div className="reminder-banner" style={{ background: "linear-gradient(135deg, rgba(37,99,235,0.92), rgba(49,46,129,0.95))", borderRadius: "20px", padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", color: "white", flexWrap: "wrap", gap: "10px", border: "1px solid rgba(255,255,255,0.22)" }}>
                 <div className="reminder-banner-copy">
@@ -2137,32 +2530,6 @@ function App() {
               </div>
             )}
 
-            <div className="dashboard-grid">
-              <div className="metric-card"><div className="metric-title">{t("income").toUpperCase()}</div><div className="metric-value" style={{ color: "#059669" }}>{fmtMoney(income)}</div></div>
-              <div className="metric-card"><div className="metric-title">{t("expense").toUpperCase()}</div><div className="metric-value" style={{ color: "#dc2626" }}>{fmtMoney(expense)}</div></div>
-              <div className="metric-card"><div className="metric-title">{t("pending").toUpperCase()}</div><div className="metric-value" style={{ color: "#d97706" }}>{fmtMoney(pending)}</div></div>
-              <div className="metric-card" style={{ background: balance >= 0 ? "rgba(240,253,244,0.82)" : "rgba(254,242,242,0.82)" }}><div className="metric-title">{t("balance").toUpperCase()}</div><div className="metric-value" style={{ color: balance >= 0 ? "#2563eb" : "#dc2626" }}>{balance < 0 && !hideBalance ? `-₹${Math.abs(balance).toLocaleString("en-IN")}` : fmtMoney(balance)}</div></div>
-            </div>
-
-            {renderInsightPanel("insights")}
-
-            <div className="action-grid">
-              <div ref={formRef} className="glass-card desktop-quick-add">
-                <div className="entry-card-header"><h3 style={{ margin: 0, fontSize: "18px" }}>{editingId ? `✏️ ${language === "te" ? "నమోదు సవరించండి" : "Edit Entry"}` : `➕ ${t("addEntry")}`}</h3></div>
-                <QuickAddForm language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={setTitle} amount={amount} setAmount={(v) => { setAmount(v); setTxErrorMsg(""); }} remark={remark} setRemark={setRemark} category={category} setCategory={setCategory} date={date} setDate={setDate} type={entryType} setType={setEntryType} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} onSubmit={handleSubmit} onCancel={cancelEdit} amountInputId="desktop-entry-amount" />
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
-                  <div className="recent-activity-heading">
-                    <h3 style={{ margin: 0, fontSize: "18px" }}>🕒 {t("recentActivity")}</h3>
-                    <span className="recent-activity-count">{t("homeRecentCount").replace("{shown}", String(Math.min(3, allTransactions.length))).replace("{total}", String(allTransactions.length))}</span>
-                  </div>
-                  <button onClick={() => setActiveTab("history")} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "7px 14px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("viewAll")} ({allTransactions.length}) <ArrowRight size={14} /></button>
-                </div>
-                {allTransactions.length === 0 ? <p style={{ textAlign: "center", padding: "32px 12px", color: "#64748b", fontWeight: "600" }}>{t("emptyHistory")}</p> : <div>{allTransactions.slice(0, 3).map(renderTransactionRow)}</div>}
-              </div>
-            </div>
           </div>
         )}
 
@@ -2170,7 +2537,7 @@ function App() {
           <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div>
               <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📜 {t("transactionHistory")}</h2>
-              <p style={{ margin: "3px 0 0 0", fontSize: "13px", color: "#475569", fontWeight: "600" }}>{t("recordsShowing").replace("{filtered}", transactions.length).replace("{total}", allTransactions.length)}</p>
+              <p style={{ margin: "3px 0 0 0", fontSize: "13px", color: "var(--muted)", fontWeight: "600" }}>{t("recordsShowing").replace("{filtered}", transactions.length).replace("{total}", allTransactions.length)}</p>
             </div>
 
             {allTransactions.length > 0 && (
@@ -2182,7 +2549,17 @@ function App() {
                     <button type="button" aria-pressed={exportScope === "all"} onClick={() => setExportScope("all")}>{t("allRecords")}</button>
                   </div>
                 </div>
-                <button type="button" className="statement-save-button" disabled={exportingFormat !== "" || exportCount === 0} onClick={exportStatement}><ImageIcon size={17} /> {exportingFormat === "jpg" ? t("savingStatementJpg") : t("downloadStatement")}</button>
+                <div className="statement-action-control">
+                  <button type="button" className="statement-save-button" aria-expanded={statementActionMenuOpen} disabled={exportingFormat !== "" || exportCount === 0} onClick={() => setStatementActionMenuOpen((open) => !open)}>
+                    <ImageIcon size={17} /> {exportingFormat === "jpg" ? t("savingStatementJpg") : t("statementExportActions")}
+                  </button>
+                  {statementActionMenuOpen && (
+                    <div className="statement-action-menu" role="group" aria-label={t("statementExportActions")}>
+                      <button type="button" disabled={exportingFormat !== "" || exportCount === 0} onClick={() => { setStatementActionMenuOpen(false); exportStatement("share"); }}><Share2 size={15} /> {t("shareStatementJpg")}</button>
+                      <button type="button" disabled={exportingFormat !== "" || exportCount === 0} onClick={() => { setStatementActionMenuOpen(false); exportStatement("download"); }}><ImageIcon size={15} /> {t("saveStatementJpg")}</button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2195,18 +2572,18 @@ function App() {
                 {[{ id: "All", label: t("all") }, { id: "income", label: `💰 ${t("income")}` }, { id: "expense", label: `💸 ${t("expense")}` }, { id: "pending", label: `⏳ ${t("pending")}` }].map((p) => (
                   <button key={p.id} className={`pill-btn ${filterType === p.id ? "active" : ""}`} onClick={() => { setFilterType(p.id); applyFilters({ type: p.id }); }}>{p.label}</button>
                 ))}
-                <button onClick={() => setShowDateFilter(!showDateFilter)} style={{ marginLeft: "auto", background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "8px 14px", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("dateCategory")} {showDateFilter ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
+                <button onClick={() => setShowDateFilter(!showDateFilter)} style={{ marginLeft: "auto", background: "var(--tint)", color: "var(--accent)", border: "none", borderRadius: "999px", padding: "8px 14px", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("dateCategory")} {showDateFilter ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
               </div>
               {showDateFilter && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px", paddingTop: "8px", borderTop: "1px solid rgba(148,163,184,0.25)" }}>
                   <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>{t("category")}</label>
+                    <label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("category")}</label>
                     <select className="input-field" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)}>
                       <option value="All">{t("allCategories")}</option><option value="Food">{t("food")}</option><option value="Grocery">{t("grocery")}</option><option value="Petrol">{t("petrol")}</option><option value="Recharge">{t("recharge")}</option><option value="Bills">{t("bills")}</option><option value="Salary">{t("salary")}</option><option value="Farm/Work">{t("farmWork")}</option><option value="Health">{t("health")}</option><option value="Other">{t("other")}</option><option value="Investment">Investment</option><option value="Business">Business</option><option value="Travel">Travel</option><option value="Shopping">Shopping</option><option value="Tax">Tax</option><option value="Education">Education</option>
                     </select>
                   </div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>{t("fromDate")}</label><input className="input-field" type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "5px" }}>{t("toDate")}</label><input className="input-field" type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} /></div>
+                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("fromDate")}</label><input className="input-field" type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} /></div>
+                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("toDate")}</label><input className="input-field" type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} /></div>
                 </div>
               )}
               <div style={{ display: "flex", gap: "10px" }}>
@@ -2218,7 +2595,7 @@ function App() {
             <div className="glass-card">
               <p className="history-live-count">{t("historyCount").replace("{shown}", String(Math.min(visibleHistoryCount, transactions.length))).replace("{total}", String(transactions.length))}</p>
               <div className="scrollable-history">
-                {transactions.length === 0 ? <p style={{ color: "#64748b", textAlign: "center", padding: "30px 0" }}>{t("noTransactions")}</p> : transactions.slice(0, visibleHistoryCount).map(renderTransactionRow)}
+                {transactions.length === 0 ? <p style={{ color: "var(--muted)", textAlign: "center", padding: "30px 0" }}>{t("noTransactions")}</p> : transactions.slice(0, visibleHistoryCount).map(renderTransactionRow)}
               </div>
               {(visibleHistoryCount > 5 || transactions.length > visibleHistoryCount) && (
                 <div className="history-pagination">
@@ -2239,20 +2616,9 @@ function App() {
           <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📊 {t("financialAnalytics")}</h2>
             {renderInsightPanel("smartSummary")}
-            <div className="charts-grid">
-              <div className="glass-card">
-                <h3 style={{ textAlign: "center", marginTop: 0 }}>{t("distributionOverview")}</h3>
-                <ResponsiveContainer width="100%" height={260}>
-                  <PieChart><Pie data={pieData} innerRadius={56} outerRadius={84} paddingAngle={3} dataKey="value"><Cell fill="#10b981" /><Cell fill="#ef4444" /><Cell fill="#f59e0b" /></Pie><Tooltip formatter={(v) => (hideBalance ? "₹••••" : `₹${Number(v).toLocaleString("en-IN")}`)} /><Legend /></PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="glass-card">
-                <h3 style={{ textAlign: "center", marginTop: 0 }}>{t("monthlyIncomeExpense")}</h3>
-                <ResponsiveContainer width="100%" height={260}>
-                  <BarChart data={monthlyChartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#cbd5e1" /><XAxis dataKey="name" tick={{ fontSize: 12 }} /><YAxis tick={{ fontSize: 12 }} /><Tooltip formatter={(v) => (hideBalance ? "₹••••" : `₹${Number(v).toLocaleString("en-IN")}`)} /><Legend /><Bar dataKey="income" name={t("income")} fill="#10b981" radius={[6, 6, 0, 0]} /><Bar dataKey="expense" name={t("expense")} fill="#ef4444" radius={[6, 6, 0, 0]} /></BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+            <React.Suspense fallback={<p role="status">{t("loadingSecureData")}</p>}>
+              <AnalyticsCharts {...{pieData, monthlyChartData, t, hideBalance}} animate={animationsEnabled && performanceTier === "smooth"} />
+            </React.Suspense>
           </div>
         )}
 
@@ -2261,15 +2627,15 @@ function App() {
             <div className="glass-card">
               <div style={{ textAlign: "center", marginBottom: "20px" }}>
                 <h2 style={{ margin: "0 0 6px 0", display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "21px" }}><Calculator size={23} color="#2563eb" /> {t("dateInterestCalculator")}</h2>
-                <p style={{ margin: 0, fontSize: "13px", color: "#475569" }}>{language === "te" ? "స్థానిక లేదా బ్యాంక్ వడ్డీని లెక్కించి తెలుగు లేదా ఇంగ్లీష్‌లో WhatsAppకు షేర్ చేయండి." : "Calculate Local or Bank interest and share to WhatsApp in English or Telugu."}</p>
+                <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)" }}>{language === "te" ? "స్థానిక లేదా బ్యాంక్ వడ్డీని లెక్కించి తెలుగు లేదా ఇంగ్లీష్‌లో WhatsAppకు షేర్ చేయండి." : "Calculate Local or Bank interest and share to WhatsApp in English or Telugu."}</p>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "14px", marginBottom: "18px" }}>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("principal")}</label><input className="input-field" type="number" inputMode="decimal" placeholder="e.g., 10000" value={interestData.principal} onChange={(e) => setInterestData({ ...interestData, principal: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("method")}</label><select className="input-field" value={interestData.interestType} onChange={(e) => setInterestData({ ...interestData, interestType: e.target.value })}><option value="Local">{language === "te" ? "స్థానిక పద్ధతి (₹100కు / నెలకు)" : "Local Style (₹ per 100 / month)"}</option><option value="Percentage">{language === "te" ? "బ్యాంక్ పద్ధతి (వార్షిక %)" : "Bank Style (Annual %)"}</option></select></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("rate")}</label><input className="input-field" type="number" inputMode="decimal" placeholder={interestData.interestType === "Local" ? "e.g., 2" : "e.g., 12"} value={interestData.rate} onChange={(e) => setInterestData({ ...interestData, rate: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("startDate")}</label><input className="input-field" type="date" value={interestData.startDate} onChange={(e) => setInterestData({ ...interestData, startDate: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>{t("endDate")}</label><input className="input-field" type="date" value={interestData.endDate} onChange={(e) => setInterestData({ ...interestData, endDate: e.target.value })} /></div>
-                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", display: "block", marginBottom: "5px" }}>{t("shareLanguage")} / భాష</label><select className="input-field" value={interestData.shareLang} onChange={(e) => setInterestData({ ...interestData, shareLang: e.target.value })}><option value="en">English (WhatsApp)</option><option value="te">తెలుగు (WhatsApp)</option></select></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("principal")}</label><input className="input-field" type="number" inputMode="decimal" placeholder="e.g., 10000" value={interestData.principal} onChange={(e) => setInterestData({ ...interestData, principal: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("method")}</label><select className="input-field" value={interestData.interestType} onChange={(e) => setInterestData({ ...interestData, interestType: e.target.value })}><option value="Local">{language === "te" ? "స్థానిక పద్ధతి (₹100కు / నెలకు)" : "Local Style (₹ per 100 / month)"}</option><option value="Percentage">{language === "te" ? "బ్యాంక్ పద్ధతి (వార్షిక %)" : "Bank Style (Annual %)"}</option></select></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("rate")}</label><input className="input-field" type="number" inputMode="decimal" placeholder={interestData.interestType === "Local" ? "e.g., 2" : "e.g., 12"} value={interestData.rate} onChange={(e) => setInterestData({ ...interestData, rate: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("startDate")}</label><input className="input-field" type="date" value={interestData.startDate} onChange={(e) => setInterestData({ ...interestData, startDate: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("endDate")}</label><input className="input-field" type="date" value={interestData.endDate} onChange={(e) => setInterestData({ ...interestData, endDate: e.target.value })} /></div>
+                <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--accent)", display: "block", marginBottom: "5px" }}>{t("shareLanguage")} / భాష</label><select className="input-field" value={interestData.shareLang} onChange={(e) => setInterestData({ ...interestData, shareLang: e.target.value })}><option value="en">English (WhatsApp)</option><option value="te">తెలుగు (WhatsApp)</option></select></div>
               </div>
               <div style={{ display: "flex", gap: "10px" }}>
                 <button onClick={calculateInterest} style={{ flex: 1, padding: "14px", minHeight: "48px", background: "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "13px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{t("calculateInterest")}</button>
@@ -2278,13 +2644,13 @@ function App() {
               {interestResult && (
                 <div className="insight-green fade-up" style={{ marginTop: "20px", padding: "18px", borderRadius: "15px", textAlign: "center" }}>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))", gap: "12px", marginBottom: "16px", borderBottom: "1px solid #bbf7d0", paddingBottom: "15px" }}>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{t("duration")}</p><h4 style={{ margin: "5px 0 0 0", fontSize: "17px" }}>{interestResult.totalDays} {t("days")} <div style={{ fontSize: "12px", color: "#64748b" }}>({interestResult.totalMonths.toFixed(1)} {t("months")})</div></h4></div>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{t("interestResult")}</p><h4 style={{ margin: "5px 0 0 0", color: "#065f46", fontSize: "20px", fontWeight: "900" }}>₹{Math.round(interestResult.calculatedInterest).toLocaleString("en-IN")}</h4></div>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b", fontWeight: "700" }}>{t("totalPayable")}</p><h4 style={{ margin: "5px 0 0 0", color: "#047857", fontSize: "23px", fontWeight: "900" }}>₹{Math.round(interestResult.finalAmount).toLocaleString("en-IN")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "var(--muted)", fontWeight: "700" }}>{t("duration")}</p><h4 style={{ margin: "5px 0 0 0", fontSize: "17px" }}>{interestResult.totalDays} {t("days")} <div style={{ fontSize: "12px", color: "var(--muted)" }}>({interestResult.totalMonths.toFixed(1)} {t("months")})</div></h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "var(--muted)", fontWeight: "700" }}>{t("interestResult")}</p><h4 style={{ margin: "5px 0 0 0", color: "var(--income)", fontSize: "20px", fontWeight: "900" }}>₹{Math.round(interestResult.calculatedInterest).toLocaleString("en-IN")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "var(--muted)", fontWeight: "700" }}>{t("totalPayable")}</p><h4 style={{ margin: "5px 0 0 0", color: "var(--income)", fontSize: "23px", fontWeight: "900" }}>₹{Math.round(interestResult.finalAmount).toLocaleString("en-IN")}</h4></div>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-around", marginBottom: "16px", background: "rgba(255,255,255,0.92)", padding: "11px", borderRadius: "11px", border: "1px dashed #10b981" }}>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>{t("daily")}</p><h4 style={{ margin: 0, color: "#2563eb" }}>+₹{interestResult.dailyInterest.toFixed(2)}/{t("perDay")}</h4></div>
-                    <div><p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>{t("weekly")}</p><h4 style={{ margin: 0, color: "#2563eb" }}>+₹{Math.round(interestResult.weeklyInterest)}/{t("perWeek")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>{t("daily")}</p><h4 style={{ margin: 0, color: "var(--accent)" }}>+₹{interestResult.dailyInterest.toFixed(2)}/{t("perDay")}</h4></div>
+                    <div><p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>{t("weekly")}</p><h4 style={{ margin: 0, color: "var(--accent)" }}>+₹{Math.round(interestResult.weeklyInterest)}/{t("perWeek")}</h4></div>
                   </div>
                   <button onClick={handleShare} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", width: "100%", padding: "14px", background: "linear-gradient(135deg,#10b981,#059669)", color: "white", border: "none", borderRadius: "12px", fontSize: "15.5px", fontWeight: "800", cursor: "pointer" }}><Share2 size={19} /> {t("shareStatement")} ({interestData.shareLang === "te" ? "తెలుగు" : "English"})</button>
                 </div>
@@ -2295,26 +2661,25 @@ function App() {
       </div>
 
       {/* COOL-RUNNING FOOTER */}
-      <footer style={{ position: "relative", zIndex: 2, padding: "32px 20px 26px", marginTop: "32px", background: "rgba(255,255,255,0.86)", borderTop: "1.5px solid rgba(255,255,255,0.94)", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
-        <div style={{ background: "rgba(37,99,235,0.1)", padding: "6px 14px", borderRadius: "999px", color: "#2563eb", fontWeight: "800", fontSize: "11.5px", display: "inline-flex", alignItems: "center", gap: "6px", textTransform: "uppercase" }}><Code size={15} /> {t("personalMoneyManagementSystem")}</div>
-        <div style={{ textAlign: "center" }}>
-          <p style={{ margin: 0, fontSize: "12.5px", color: "#64748b", fontWeight: "600" }}>{t("designedAndEngineeredBy")}</p>
-          <h3 style={{ margin: "4px 0 0 0", fontSize: "20px", fontWeight: "900" }}>Venkata Pavan Kumar Amarthaluri</h3>
+      <footer className="app-footer is-visible">
+        <div className="app-footer-label"><Code size={15} /> {t("personalMoneyManagementSystem")}</div>
+        <div className="app-footer-author-block">
+          <p className="app-footer-intro">{t("designedAndEngineeredBy")}</p>
+          <h3 className="app-footer-author">Venkata Pavan Kumar Amarthaluri</h3>
         </div>
-        <div style={{ display: "flex", gap: "9px", flexWrap: "wrap", justifyContent: "center" }}>
-          <a href="https://hub.subhamsnetworks.in/" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 15px", background: "#2563eb", color: "white", borderRadius: "11px", textDecoration: "none", fontWeight: "700", fontSize: "12.5px" }}><ExternalLink size={14} /> Subhams Hub</a>
-          <a href="https://agent.subhamsnetworks.in/" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 15px", background: "#10b981", color: "white", borderRadius: "11px", textDecoration: "none", fontWeight: "700", fontSize: "12.5px" }}><ExternalLink size={14} /> Subhams Xerox</a>
-          <a href="https://subhamsnetworks.in/" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 15px", background: "#0f172a", color: "white", borderRadius: "11px", textDecoration: "none", fontWeight: "700", fontSize: "12.5px" }}><ExternalLink size={14} /> Subhams Networks</a>
+        <div className="app-footer-links">
+          <a className="app-footer-link hub" href="https://hub.subhamsnetworks.in/" target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Subhams Hub</a>
+          <a className="app-footer-link xerox" href="https://agent.subhamsnetworks.in/" target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Subhams Xerox</a>
+          <a className="app-footer-link networks" href="https://subhamsnetworks.in/" target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Subhams Networks</a>
         </div>
 
-        <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#64748b" }}>© {new Date().getFullYear()} Subhams Networks. <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ color: "#334155", textDecoration: "underline", marginLeft: "6px" }}>{t("legalPrivacy")}</a></p>
-        <div style={{ textAlign: "center", marginTop: "4px" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-            <span style={{ animation: "float-sparkle 2s ease-in-out infinite", fontSize: "13px" }}>✨</span>
-            <p style={{ fontSize: "10px", color: "#64748b", fontWeight: "800", margin: 0, letterSpacing: "1.5px" }}>POWERED BY <span className="subhams-brand-text">SUBHAMS</span></p>
-            <span style={{ animation: "float-sparkle 2s ease-in-out infinite 1s", fontSize: "13px" }}>✨</span>
+        <p className="app-footer-copyright">© {new Date().getFullYear()} Subhams Networks. <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer">{t("legalPrivacy")}</a></p>
+        <div className="app-footer-powered">
+          <div className="app-footer-powered-title">
+            <span className="app-footer-sparkle" aria-hidden="true">✦</span>
+            <p>POWERED BY <span className="subhams-brand-text">SUBHAMS</span></p>
           </div>
-          <div style={{ height: "3px", background: "linear-gradient(90deg, transparent, #3b82f6, #a855f7, transparent)", margin: "8px auto 0", borderRadius: "10px", animation: "line-breathe 3s ease-in-out infinite" }} />
+          <div className="app-footer-rule" />
         </div>
       </footer>
 
@@ -2327,17 +2692,27 @@ function App() {
   busy={isSavingTx}
 />
 
-      <QuickAddSheet open={showQuickAddSheet} onClose={closeQuickAddSheet} language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={setTitle} amount={amount} setAmount={(v) => { setAmount(v); setTxErrorMsg(""); }} remark={remark} setRemark={setRemark} category={category} setCategory={setCategory} date={date} setDate={setDate} type={entryType} setType={setEntryType} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} onSubmit={handleSubmit} onCancel={cancelEdit} />
+      <QuickAddSheet open={showQuickAddSheet} formVersion={quickAddFormVersion} hideBalance={hideBalance} amount={amount} onClose={closeQuickAddSheet} language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={(value) => { setTitle(value); setTxSuccessMsg(""); }} onAmountChange={clearEntryMessages} remark={remark} setRemark={(value) => { setRemark(value); setTxSuccessMsg(""); }} category={category} setCategory={(value) => { setCategory(value); setTxSuccessMsg(""); }} date={date || todayIso} setDate={(value) => { setDate(value); setTxSuccessMsg(""); }} type={entryType} setType={(value) => { setEntryType(value); setTxSuccessMsg(""); }} paymentMethod={paymentMethod} setPaymentMethod={(value) => { setPaymentMethod(value); setTxSuccessMsg(""); }} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} balanceLabel={fmtMoney(balance)} onSubmit={handleSubmit} onCancel={cancelEdit} />
 
-      <nav className="mobile-bottom-nav">
-        <button className={`mobile-nav-btn ${activeTab === "home" ? "active" : ""}`} onClick={() => setActiveTab("home")}><Home size={19} /><span>{t("home")}</span></button>
-        <button className={`mobile-nav-btn ${activeTab === "history" ? "active" : ""}`} onClick={() => setActiveTab("history")}><List size={19} /><span>{t("history")}</span></button>
-        <div className="mobile-nav-add"><button type="button" aria-label={t("addEntry")} onClick={() => setShowQuickAddSheet(true)}><span style={{ fontSize: "30px", lineHeight: 1 }}>+</span></button></div>
-        <button className={`mobile-nav-btn ${activeTab === "analytics" ? "active" : ""}`} onClick={() => setActiveTab("analytics")}><BarChart2 size={19} /><span>{t("analytics")}</span></button>
-        <button className={`mobile-nav-btn ${activeTab === "calculator" ? "active" : ""}`} onClick={() => setActiveTab("calculator")}><Calculator size={19} /><span>{t("interest")}</span></button>
+      <nav
+        ref={mobileNavRef}
+        className="mobile-bottom-nav"
+        onPointerDown={handleDockPointerDown}
+        onPointerMove={handleDockPointerMove}
+        onPointerUp={handleDockPointerUp}
+        onPointerCancel={cancelDockPointer}
+        onLostPointerCapture={cancelDockPointer}
+      >
+        <span ref={mobileNavLensRef} className="mobile-nav-lens" aria-hidden="true" />
+        <button ref={(element) => { mobileNavButtonsRef.current[0] = element; }} data-mobile-dock-index="0" aria-current={activeTab === "home" ? "page" : undefined} className={`mobile-nav-btn ${activeTab === "home" ? "active" : ""}`} onClick={(event) => handleDockClick(event, 0)}><Home size={19} /><span>{t("home")}</span></button>
+        <button ref={(element) => { mobileNavButtonsRef.current[1] = element; }} data-mobile-dock-index="1" aria-current={activeTab === "history" ? "page" : undefined} className={`mobile-nav-btn ${activeTab === "history" ? "active" : ""}`} onClick={(event) => handleDockClick(event, 1)}><List size={19} /><span>{t("history")}</span></button>
+        <div className="mobile-nav-add"><button ref={(element) => { mobileNavButtonsRef.current[2] = element; }} data-mobile-dock-index="2" type="button" aria-label={t("addEntry")} onClick={(event) => handleDockClick(event, 2)}><span style={{ fontSize: "30px", lineHeight: 1 }}>+</span></button></div>
+        <button ref={(element) => { mobileNavButtonsRef.current[3] = element; }} data-mobile-dock-index="3" aria-current={activeTab === "analytics" ? "page" : undefined} className={`mobile-nav-btn ${activeTab === "analytics" ? "active" : ""}`} onClick={(event) => handleDockClick(event, 3)}><BarChart2 size={19} /><span>{t("analytics")}</span></button>
+        <button ref={(element) => { mobileNavButtonsRef.current[4] = element; }} data-mobile-dock-index="4" aria-current={activeTab === "calculator" ? "page" : undefined} className={`mobile-nav-btn ${activeTab === "calculator" ? "active" : ""}`} onClick={(event) => handleDockClick(event, 4)}><Calculator size={19} /><span>{t("interest")}</span></button>
       </nav>
     </div>
   );
 }
 
-export default App;
+// Keep account hooks and telemetry unmounted throughout maintenance.
+export default isMaintenanceMode ? MaintenanceScreen : App;

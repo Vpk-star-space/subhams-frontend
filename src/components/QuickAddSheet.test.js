@@ -125,6 +125,79 @@ describe("parseVoiceTransaction", () => {
     expect(screen.getByRole("button", { name: "Save Entry" })).toBeEnabled();
   });
 
+  it("keeps the optional description on the main form and date/note in the collapsed details", () => {
+    render(
+      <QuickAddForm
+        language="en"
+        title=""
+        setTitle={jest.fn()}
+        amount=""
+        setAmount={jest.fn()}
+        remark=""
+        setRemark={jest.fn()}
+        category="Other"
+        setCategory={jest.fn()}
+        date={toISTDateKey()}
+        setDate={jest.fn()}
+        type="expense"
+        setType={jest.fn()}
+        onSubmit={jest.fn()}
+      />
+    );
+
+    expect(screen.getByLabelText("What was this for? (optional)")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Date")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add Note \/ Change Date/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("lets a user select a UPI provider and includes it with the entry", () => {
+    const onSubmit = jest.fn();
+    function StatefulQuickAdd() {
+      const [method, setMethod] = React.useState("cash");
+      return (
+        <QuickAddForm
+          language="en"
+          title="Market"
+          setTitle={jest.fn()}
+          amount="250"
+          setAmount={jest.fn()}
+          remark=""
+          setRemark={jest.fn()}
+          category="Grocery"
+          setCategory={jest.fn()}
+          date={toISTDateKey()}
+          setDate={jest.fn()}
+          type="expense"
+          setType={jest.fn()}
+          paymentMethod={method}
+          setPaymentMethod={setMethod}
+          onSubmit={onSubmit}
+        />
+      );
+    }
+
+    render(<StatefulQuickAdd />);
+    expect(screen.queryByRole("group", { name: "Choose UPI app" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "UPI" }));
+    const providerGroup = screen.getByRole("group", { name: "Choose UPI app" });
+    expect(providerGroup.querySelectorAll("button")).toHaveLength(6);
+    const superMoneyButton = screen.getByRole("button", { name: "super.money · UPI" });
+    expect(superMoneyButton.querySelector(".payment-brand-supermoney img")).toBeInTheDocument();
+    const otherUpiButton = screen.getByRole("button", { name: "Other UPI · UPI" });
+    expect(otherUpiButton.querySelector(".payment-brand-mark")).toHaveTextContent("UPI");
+    expect(otherUpiButton.querySelector("img")).not.toBeInTheDocument();
+    const phonePeButton = screen.getByRole("button", { name: "PhonePe · UPI" });
+    expect(phonePeButton.querySelector(".payment-brand-mark")).toHaveClass("payment-brand-phonepe");
+    expect(phonePeButton.querySelector(".payment-brand-mark img")).toBeInTheDocument();
+    fireEvent.click(phonePeButton);
+    fireEvent.click(screen.getByRole("button", { name: "Save Entry" }));
+
+    expect(onSubmit).toHaveBeenCalledWith("expense", expect.objectContaining({
+      category: "Grocery",
+      paymentMethod: "upi:phonepe",
+    }));
+  });
+
   it("does not submit when a category tile is selected", () => {
     const onSubmit = jest.fn();
     const setCategory = jest.fn();
@@ -152,6 +225,37 @@ describe("parseVoiceTransaction", () => {
     expect(setCategory).toHaveBeenCalledWith("Food");
     expect(setTitle).toHaveBeenCalledWith("Food");
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("offers compact Amazon and Flipkart category tiles with local icons", () => {
+    const setCategory = jest.fn();
+    render(
+      <QuickAddForm
+        language="en"
+        title=""
+        setTitle={jest.fn()}
+        amount="200"
+        setAmount={jest.fn()}
+        remark=""
+        setRemark={jest.fn()}
+        category="Other"
+        setCategory={setCategory}
+        date={toISTDateKey()}
+        setDate={jest.fn()}
+        type="expense"
+        setType={jest.fn()}
+        onSubmit={jest.fn()}
+      />
+    );
+
+    for (const name of ["Amazon", "Flipkart"]) {
+      const tile = screen.getByRole("button", { name });
+      expect(tile.querySelector(".category-option-icon")).toBeInTheDocument();
+      fireEvent.click(tile);
+    }
+
+    expect(setCategory).toHaveBeenNthCalledWith(1, "Amazon");
+    expect(setCategory).toHaveBeenNthCalledWith(2, "Flipkart");
   });
 
   it("routes greeting, feature, and privacy questions locally in English and Telugu", () => {

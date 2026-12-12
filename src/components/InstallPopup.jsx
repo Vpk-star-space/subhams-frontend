@@ -92,59 +92,11 @@ const InstallPopup = () => {
   };
 
 
-  // SHARE APPLICATION
-  const handleShare = async () => {
-
-    if (navigator.share) {
-
-      try {
-
-        await navigator.share({
-          title: 'Subhams PMMS',
-          text: 'Check out the Subhams Personal Money Management System (PMMS). Secure architecture engineered for financial tracking.',
-          url: window.location.origin,
-        });
-
-      } catch (err) {
-        console.log('Share failed', err);
-      }
-
-    } else {
-
-      alert(
-        "Copy this link to share: " + window.location.origin
-      );
-
-    }
-  };
-
-
   return (
     <>
 
       <style>
         {`
-          @keyframes liquidGlow {
-            0% {
-              box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4);
-            }
-            70% {
-              box-shadow: 0 0 0 15px rgba(16, 185, 129, 0);
-            }
-            100% {
-              box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-            }
-          }
-
-          @keyframes iconFloat {
-            0%, 100% {
-              transform: translateY(0) scale(1);
-            }
-            50% {
-              transform: translateY(-3px) scale(1.1);
-            }
-          }
-
           @keyframes bannerSlideDown {
             0% {
               transform: translateY(-100%);
@@ -157,55 +109,6 @@ const InstallPopup = () => {
           }
         `}
       </style>
-
-
-      {/* LIQUID GLASS SHARE BUTTON */}
-
-      <div
-        style={{
-          position: 'fixed',
-          bottom: '95px',
-          right: '25px',
-          zIndex: 9997
-        }}
-      >
-
-        <button
-          onClick={handleShare}
-          title="Share Subhams PMMS"
-          style={{
-            padding: '12px 20px',
-            borderRadius: '30px',
-            background: 'rgba(255, 255, 255, 0.8)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            border: '1px solid rgba(16, 185, 129, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            cursor: 'pointer',
-            color: '#0f172a',
-            fontWeight: '700',
-            fontSize: '14px',
-            animation: 'liquidGlow 2.5s infinite',
-            boxShadow: '0 4px 15px rgba(0, 0, 0, 0.05)'
-          }}
-        >
-
-          <span
-            style={{
-              fontSize: '18px',
-              animation: 'iconFloat 2s infinite ease-in-out',
-              display: 'inline-block'
-            }}
-          >
-            ↗️
-          </span>
-
-        </button>
-
-      </div>
 
 
       {/* PMMS INSTALL BANNER */}

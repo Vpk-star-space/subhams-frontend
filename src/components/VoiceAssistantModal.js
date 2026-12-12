@@ -66,13 +66,16 @@ const VoiceAssistantModal = ({
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.speechSynthesis) return undefined;
+    const speechSynthesis = window.speechSynthesis;
     const loadVoices = () => {
-      voicesRef.current = window.speechSynthesis.getVoices() || [];
+      voicesRef.current = typeof speechSynthesis.getVoices === "function"
+        ? speechSynthesis.getVoices() || []
+        : [];
     };
     loadVoices();
-    window.speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
+    speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
     return () => {
-      window.speechSynthesis.removeEventListener?.("voiceschanged", loadVoices);
+      speechSynthesis.removeEventListener?.("voiceschanged", loadVoices);
     };
   }, []);
 
@@ -117,35 +120,38 @@ const VoiceAssistantModal = ({
   }, [open, language, onClose]);
 
   const speak = (text) => {
+    if (isMuted) return false;
     if (
-      isMuted ||
       typeof window === "undefined" ||
       !window.speechSynthesis ||
+      typeof window.speechSynthesis.speak !== "function" ||
       typeof window.SpeechSynthesisUtterance !== "function"
     ) {
+      setError(t("voiceSynthesisUnsupported"));
       return false;
     }
 
     try {
       const activeLanguage = voiceLanguageRef.current;
       const locale = activeLanguage === "te" ? "te-IN" : "en-IN";
-      const voices = voicesRef.current.length
-        ? voicesRef.current
-        : window.speechSynthesis.getVoices() || [];
+      const currentVoices = typeof window.speechSynthesis.getVoices === "function"
+        ? window.speechSynthesis.getVoices() || []
+        : [];
+      const voices = voicesRef.current.length ? voicesRef.current : currentVoices;
 
       const matchingVoice =
         voices.find((voice) => voice.lang.toLowerCase() === locale.toLowerCase()) ||
         voices.find((voice) => voice.lang.toLowerCase().startsWith(activeLanguage));
 
       if (activeLanguage === "te" && !matchingVoice) {
-        setError("ℹ️ ఈ పరికరంలో తెలుగు వాయిస్ (TTS) లేదు — సమాధానం కింద చదవవచ్చు.");
+        setError(t("voiceTeluguTtsUnavailable"));
         return false;
       }
 
       const utterance = new window.SpeechSynthesisUtterance(text);
       utterance.lang = locale;
       if (matchingVoice) utterance.voice = matchingVoice;
-      window.speechSynthesis.cancel();
+      window.speechSynthesis.cancel?.();
       window.speechSynthesis.speak(utterance);
       return true;
     } catch (speechError) {

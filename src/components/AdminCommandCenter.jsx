@@ -19,14 +19,14 @@ const formatRelative = (dt) => {
 };
 
 const ProgressRow = ({ label, count, total, color }) => {
-  const percent = pct(count, total);
+  const percent = pct(count ?? 0, total);
   return (
     <div style={{ marginBottom: "12px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
-        <span style={{ color: "#334155" }}>{label}</span>
-        <span style={{ color: "#0f172a" }}>{count.toLocaleString("en-IN")} ({percent}%)</span>
+        <span style={{ color: "var(--ink)" }}>{label}</span>
+        <span style={{ color: "var(--ink)" }}>{count == null ? "—" : count.toLocaleString("en-IN") + " (" + percent + "%)"}</span>
       </div>
-      <div style={{ height: "9px", background: "#f1f5f9", borderRadius: "999px", overflow: "hidden" }}>
+      <div style={{ height: "9px", background: "var(--edge)", borderRadius: "999px", overflow: "hidden" }}>
         <div style={{ width: `${percent}%`, height: "100%", background: color, borderRadius: "999px", transition: "width 0.3s ease" }} />
       </div>
     </div>
@@ -81,6 +81,9 @@ export default function AdminCommandCenter({ token, onBack }) {
   const [broadcastBodyTe, setBroadcastBodyTe] = useState("");
 
   const [loading, setLoading] = useState(false);
+  const [statsAt, setStatsAt] = useState(null);
+  const [statsFailed, setStatsFailed] = useState(false);
+  const [usersAvailable, setUsersAvailable] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [banner, setBanner] = useState({ text: "", type: "success" });
 
@@ -100,20 +103,30 @@ export default function AdminCommandCenter({ token, onBack }) {
         fetch(`${API}/admin/blocked-emails`, { headers }).catch(() => ({ ok: false })),
       ]);
 
-      if (statsRes.ok) setStats(await statsRes.json());
+      const snapshot = statsRes.ok ? await statsRes.json() : null;
+      if (snapshot && snapshot.totalUsers != null) {
+        setStats(snapshot);
+        setStatsAt(new Date());
+        setStatsFailed(false);
+      } else {
+        setStatsFailed(true);
+      }
+      setUsersAvailable(false);
       if (settingsRes.ok) {
         const sData = await settingsRes.json();
         if (sData.settings) setSettings(sData.settings);
       }
       if (usersRes.ok) {
         const uData = await usersRes.json();
-        setUsersList(uData.users || []);
+        if (Array.isArray(uData.users)) { setUsersList(uData.users); setUsersAvailable(true); }
       }
       if (blockedRes.ok) {
         const bData = await blockedRes.json();
         setBlockedEmails(bData.blockedEmails || []);
       }
     } catch (err) {
+      setStatsFailed(true);
+      setUsersAvailable(false);
       console.error("Failed to load admin panel data", err);
       flash("Could not load latest admin telemetry.", "error");
     } finally {
@@ -329,27 +342,27 @@ export default function AdminCommandCenter({ token, onBack }) {
   }, [usersList, broadcastUserSearch]);
 
   const cardStyle = {
-    background: "#ffffff",
+    background: "var(--surface)",
     padding: "20px",
     borderRadius: "16px",
-    border: "1px solid #e2e8f0",
+    border: "1px solid var(--edge)",
     boxShadow: "0 4px 16px rgba(15, 23, 42, 0.04)",
   };
 
   return (
-    <div style={{ maxWidth: "1120px", margin: "16px auto", padding: "14px", fontFamily: "'Segoe UI', sans-serif", color: "#0f172a" }}>
+    <div className="admin-command-center" style={{ width:"100%", maxWidth: "1120px", margin: "16px auto", padding: "14px", fontFamily: "'Segoe UI', sans-serif", color: "var(--ink)" }}>
       {/* TOP BAR */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", marginBottom: "16px", flexWrap: "wrap" }}>
         <button
           onClick={onBack}
-          style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#e2e8f0", border: "none", padding: "10px 16px", borderRadius: "10px", fontWeight: 800, cursor: "pointer" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "var(--tint)", color: "var(--ink)", border: "none", padding: "10px 16px", borderRadius: "10px", fontWeight: 800, cursor: "pointer" }}
         >
           <ArrowLeft size={16} /> Back to PMMS
         </button>
         <button
           onClick={fetchAdminData}
           disabled={refreshing}
-          style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#fff", border: "1px solid #cbd5e1", padding: "10px 14px", borderRadius: "10px", fontWeight: 800, cursor: "pointer", color: "#334155" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "var(--field)", border: "1px solid var(--edge)", padding: "10px 14px", borderRadius: "10px", fontWeight: 800, cursor: "pointer", color: "var(--ink)" }}
         >
           <RefreshCw size={15} /> {refreshing ? "Refreshing..." : "Refresh Telemetry"}
         </button>
@@ -407,7 +420,7 @@ export default function AdminCommandCenter({ token, onBack }) {
         {[
           { id: "overview", label: "PM Overview", icon: <BarChart3 size={15} /> },
           { id: "voice", label: "Voice & Satisfaction", icon: <Mic size={15} /> },
-          { id: "security", label: `Users & Security (${usersList.length})`, icon: <Lock size={15} /> },
+          { id: "security", label: `Users & Security (${usersAvailable ? usersList.length : "—"})`, icon: <Lock size={15} /> },
           { id: "broadcast", label: "Broadcasts & Triggers", icon: <Send size={15} /> },
         ].map((tab) => (
           <button
@@ -415,9 +428,9 @@ export default function AdminCommandCenter({ token, onBack }) {
             onClick={() => setActiveTab(tab.id)}
             style={{
               display: "inline-flex", alignItems: "center", gap: "7px", padding: "10px 16px",
-              borderRadius: "12px", border: activeTab === tab.id ? "none" : "1px solid #cbd5e1",
-              background: activeTab === tab.id ? "#2563eb" : "#ffffff",
-              color: activeTab === tab.id ? "#ffffff" : "#334155",
+              borderRadius: "12px", border: activeTab === tab.id ? "none" : "1px solid var(--edge)",
+              background: activeTab === tab.id ? "#185bcb" : "var(--field)",
+              color: activeTab === tab.id ? "#ffffff" : "var(--ink)",
               fontWeight: 800, fontSize: "13px", cursor: "pointer",
             }}
           >
@@ -426,33 +439,38 @@ export default function AdminCommandCenter({ token, onBack }) {
         ))}
       </div>
 
+      <p role="status" className="admin-sync">
+        <strong>{refreshing ? "Refreshing…" : statsFailed ? "Metrics refresh failed" : statsAt ? "Metrics received" : "Waiting for metrics"}</strong>
+        {statsAt && " · Last response " + statsAt.toLocaleString()}
+        {!usersAvailable && !refreshing && " · User list unavailable"}
+      </p>
       {/* ==================== TAB 1: PM OVERVIEW ==================== */}
-      {activeTab === "overview" && (
+      {activeTab === "overview" && statsAt && (
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "12px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 164px), 1fr))", gap: "12px" }}>
             {[
-              { label: "TOTAL USERS", value: stats.totalUsers, sub: `Blocked: ${stats.blockedEmailsCount}`, color: "#0f172a" },
-              { label: "DAU (24H)", value: stats.engagement?.dau || 0, sub: `WAU: ${stats.engagement?.wau || 0} • MAU: ${stats.engagement?.mau || 0}`, color: "#2563eb" },
-              { label: "STICKINESS", value: `${stats.engagement?.stickiness || 0}%`, sub: "DAU / MAU Ratio", color: "#7c3aed" },
-              { label: "ACTIVE DEVICES", value: stats.devices?.activeSessions || 0, sub: `Avg ${stats.devices?.avgDevicesPerActiveUser || 0} / user`, color: "#059669" },
-              { label: "VOICE ACCURACY", value: `${stats.entryMethods?.voicePerfectRate || 0}%`, sub: `${stats.entryMethods?.voiceTotal || 0} voice entries`, color: "#d97706" },
-              { label: "SATISFACTION", value: stats.satisfaction?.totalResponses ? `${stats.satisfaction.averageRating}★` : "—", sub: `${stats.satisfaction?.satisfiedPercent || 0}% happy (${stats.satisfaction?.totalResponses || 0})`, color: "#10b981" },
+              { label: "TOTAL USERS", value: stats.totalUsers, sub: `Blocked: ${stats.blockedEmailsCount ?? "—"}`, color: "var(--ink)" },
+              { label: "DAILY ACTIVE USERS", value: stats.engagement?.dau ?? "—", sub: `WAU: ${stats.engagement?.wau ?? "—"} • MAU: ${stats.engagement?.mau ?? "—"}`, color: "#2563eb" },
+              { label: "STICKINESS", value: stats.engagement?.stickiness == null ? "—" : stats.engagement.stickiness + "%", sub: "DAU / MAU Ratio", color: "#7c3aed" },
+              { label: "ACTIVE SESSIONS", value: stats.devices?.activeSessions ?? "—", sub: `Avg ${stats.devices?.avgDevicesPerActiveUser ?? "—"} / user`, color: "#059669" },
+              { label: "VOICE ACCURACY", value: stats.entryMethods?.voicePerfectRate == null ? "—" : stats.entryMethods.voicePerfectRate + "%", sub: `${stats.entryMethods?.voiceTotal || 0} voice entries`, color: "#d97706" },
+              { label: "SATISFACTION", value: stats.satisfaction?.totalResponses ? `${stats.satisfaction.averageRating}★` : "—", sub: !stats.satisfaction ? "No response data" : `${stats.satisfaction?.satisfiedPercent || 0}% happy (${stats.satisfaction?.totalResponses || 0})`, color: "#10b981" },
             ].map((kpi) => (
               <div key={kpi.label} style={{ ...cardStyle, textAlign: "center", padding: "16px 12px" }}>
-                <div style={{ fontSize: "11px", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>{kpi.label}</div>
-                <div style={{ fontSize: "1.85rem", fontWeight: 900, color: kpi.color, margin: "6px 0 3px" }}>{kpi.value}</div>
-                <div style={{ fontSize: "11.5px", color: "#64748b", fontWeight: 600 }}>{kpi.sub}</div>
+                <div style={{ fontSize: "11px", fontWeight: 800, color: "var(--muted)", letterSpacing: "0.5px" }}>{kpi.label}</div>
+                <div style={{ fontSize: "1.85rem", fontWeight: 900, color: "var(--ink)", margin: "6px 0 3px" }}>{kpi.value}</div>
+                <div style={{ fontSize: "11.5px", color: "var(--muted)", fontWeight: 600 }}>{kpi.sub}</div>
               </div>
             ))}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "16px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: "16px" }}>
             {/* LANGUAGE ADOPTION */}
             <div style={cardStyle}>
               <h3 style={{ margin: "0 0 14px 0", fontSize: "16px" }}>🌐 Language Adoption (English vs. తెలుగు)</h3>
               <ProgressRow label="English (EN)" count={langCounts.en} total={langCounts.total} color="#2563eb" />
               <ProgressRow label="తెలుగు (TE)" count={langCounts.te} total={langCounts.total} color="#10b981" />
-              <div style={{ marginTop: "14px", paddingTop: "12px", borderTop: "1px solid #f1f5f9", fontSize: "12.5px", color: "#475569" }}>
+              <div style={{ marginTop: "14px", paddingTop: "12px", borderTop: "1px solid #f1f5f9", fontSize: "12.5px", color: "var(--muted)" }}>
                 Top Language:{" "}
                 <b>{langCounts.te > langCounts.en ? "తెలుగు (Telugu)" : langCounts.en > 0 ? "English" : "No data yet"}</b>
               </div>
@@ -460,48 +478,51 @@ export default function AdminCommandCenter({ token, onBack }) {
 
             {/* ADD MONEY METHOD SPLIT */}
             <div style={cardStyle}>
-              <h3 style={{ margin: "0 0 14px 0", fontSize: "16px" }}>💸 Add-Money Method (Normal vs. Voice)</h3>
-              <ProgressRow label="Normal 3-Tap Form" count={stats.entryMethods?.normal || 0} total={totalAdds} color="#3b82f6" />
-              <ProgressRow label="Voice Assistant" count={stats.entryMethods?.voiceTotal || 0} total={totalAdds} color="#8b5cf6" />
-              <ProgressRow label="Quick Repeat (1-Tap)" count={stats.entryMethods?.quickRepeat || 0} total={totalAdds} color="#f59e0b" />
+              <h3 style={{ margin: "0 0 14px 0", fontSize: "16px" }}>💸 Entry methods (Normal vs. Voice)</h3>
+              <ProgressRow label="Normal 3-Tap Form" count={stats.entryMethods?.normal} total={totalAdds} color="#3b82f6" />
+              <ProgressRow label="Voice Assistant" count={stats.entryMethods?.voiceTotal} total={totalAdds} color="#8b5cf6" />
+              <ProgressRow label="Quick Repeat (1-Tap)" count={stats.entryMethods?.quickRepeat} total={totalAdds} color="#f59e0b" />
             </div>
 
             {/* DEVICE & ADAPTIVE PERFORMANCE */}
             <div style={cardStyle}>
-              <h3 style={{ margin: "0 0 14px 0", fontSize: "16px" }}>📱 Device &amp; Cool-Mode Telemetry</h3>
+              <h3 style={{ margin: "0 0 14px 0", fontSize: "16px" }}>📱 Sessions and performance</h3>
               <ProgressRow
-                label="Mobile Devices"
-                count={stats.devices?.mobileSessions || 0}
+                label="Mobile sessions"
+                count={stats.devices?.mobileSessions}
                 total={(stats.devices?.mobileSessions || 0) + (stats.devices?.desktopSessions || 0)}
                 color="#0ea5e9"
               />
               <ProgressRow
-                label="Desktop / Laptop"
-                count={stats.devices?.desktopSessions || 0}
+                label="Desktop sessions"
+                count={stats.devices?.desktopSessions}
                 total={(stats.devices?.mobileSessions || 0) + (stats.devices?.desktopSessions || 0)}
                 color="#6366f1"
               />
               <div style={{ marginTop: "12px", paddingTop: "10px", borderTop: "1px solid #f1f5f9" }}>
-                <ProgressRow label="🌿 Ultra-Cool Lite Active" count={stats.features?.perfLite || 0} total={totalPerfReports} color="#10b981" />
-                <ProgressRow label="✨ Smooth Glass Active" count={stats.features?.perfSmooth || 0} total={totalPerfReports} color="#2563eb" />
+                <ProgressRow label="🌿 Lite reports" count={stats.features?.perfLite} total={totalPerfReports} color="#10b981" />
+                <ProgressRow label="✨ Smooth reports" count={stats.features?.perfSmooth} total={totalPerfReports} color="#2563eb" />
               </div>
             </div>
 
             {/* FEATURE ADOPTION */}
-            <div style={cardStyle}>
+            <div style={{...cardStyle, gridColumn:"1 / -1"}}>
               <h3 style={{ margin: "0 0 14px 0", fontSize: "16px", display: "flex", alignItems: "center", gap: "7px" }}>
                 <Sparkles size={17} color="#f59e0b" /> Core Feature Usage
               </h3>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <p style={{color:"var(--muted)",fontSize:13,lineHeight:1.5}}>JPG totals combine saves and shares. Earlier versions counted attempts. A dash means the server did not report this metric. Sessions can include multiple devices per user.</p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(135px,1fr))", gap: "10px" }}>
                 {[
-                  { label: "JPG Statements", val: stats.features?.jpgStatements || 0, color: "#059669" },
-                  { label: "Single Receipts", val: stats.features?.jpgReceipts || 0, color: "#2563eb" },
-                  { label: "Interest Calc", val: stats.features?.calculations || 0, color: "#d97706" },
-                  { label: "1-Tap Settled", val: stats.features?.pendingSettled || 0, color: "#7c3aed" },
+                  { label: "JPG Statements", val: stats.features?.jpgStatements ?? "—", color: "#059669" },
+                  { label: "Single Receipts", val: stats.features?.jpgReceipts ?? "—", color: "#2563eb" },
+                  { label: "Interest Calc", val: stats.features?.calculations ?? "—", color: "#d97706" },
+                  { label: "Voice entries", val: stats.entryMethods?.voiceTotal ?? "—", color: "var(--accent)" },
+                  { label: "Midnight devices", val: stats.devices?.midnightDevices ?? "—", color: "var(--accent)" },
+                  { label: "1-Tap Settled", val: stats.features?.pendingSettled ?? "—", color: "#7c3aed" },
                 ].map((f) => (
-                  <div key={f.label} style={{ background: "#f8fafc", padding: "12px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                    <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#64748b" }}>{f.label}</div>
-                    <div style={{ fontSize: "1.4rem", fontWeight: 900, color: f.color, marginTop: "4px" }}>{f.val}</div>
+                  <div key={f.label} style={{ background: "var(--field)", padding: "12px", borderRadius: "12px", border: "1px solid var(--edge)" }}>
+                    <div style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--muted)" }}>{f.label}</div>
+                    <div style={{ fontSize: "1.4rem", fontWeight: 900, color: "var(--ink)", marginTop: "4px" }}>{f.val}</div>
                   </div>
                 ))}
               </div>
@@ -511,13 +532,13 @@ export default function AdminCommandCenter({ token, onBack }) {
       )}
 
       {/* ==================== TAB 2: VOICE ACCURACY & SATISFACTION ==================== */}
-      {activeTab === "voice" && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: "18px" }}>
+      {activeTab === "voice" && statsAt && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 310px), 1fr))", gap: "18px" }}>
           <div style={cardStyle}>
             <h3 style={{ margin: "0 0 6px 0", fontSize: "17px", display: "flex", alignItems: "center", gap: "8px" }}>
               <Mic size={19} color="#7c3aed" /> Voice Quality &amp; Perfect Range
             </h3>
-            <p style={{ margin: "0 0 16px 0", fontSize: "12.5px", color: "#64748b" }}>
+            <p style={{ margin: "0 0 16px 0", fontSize: "12.5px", color: "var(--muted)" }}>
               Measures how often users confirm Voice entries immediately without editing or retrying.
             </p>
 
@@ -536,10 +557,10 @@ export default function AdminCommandCenter({ token, onBack }) {
               </div>
             </div>
 
-            <ProgressRow label="Voice in English" count={stats.entryMethods?.voiceEn || 0} total={stats.entryMethods?.voiceTotal || 0} color="#2563eb" />
-            <ProgressRow label="Voice in తెలుగు" count={stats.entryMethods?.voiceTe || 0} total={stats.entryMethods?.voiceTotal || 0} color="#10b981" />
+            <ProgressRow label="Voice in English" count={stats.entryMethods?.voiceEn} total={stats.entryMethods?.voiceTotal || 0} color="#2563eb" />
+            <ProgressRow label="Voice in తెలుగు" count={stats.entryMethods?.voiceTe} total={stats.entryMethods?.voiceTotal || 0} color="#10b981" />
 
-            <div style={{ marginTop: "14px", padding: "12px", background: "#f8fafc", borderRadius: "11px", fontSize: "12.5px", color: "#334155", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+            <div style={{ marginTop: "14px", padding: "12px", background: "var(--field)", borderRadius: "11px", fontSize: "12.5px", color: "var(--ink)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
               <span>First-Try Saves: <b>{(stats.entryMethods?.voiceEnPerfect || 0) + (stats.entryMethods?.voiceTePerfect || 0)}</b></span>
               <span>Needed Edit: <b>{(stats.entryMethods?.voiceEnEdited || 0) + (stats.entryMethods?.voiceTeEdited || 0)}</b></span>
               <span>Speak Again Retries: <b>{stats.entryMethods?.voiceRetries || 0}</b></span>
@@ -550,7 +571,7 @@ export default function AdminCommandCenter({ token, onBack }) {
             <h3 style={{ margin: "0 0 6px 0", fontSize: "17px", display: "flex", alignItems: "center", gap: "8px" }}>
               <Star size={19} color="#f59e0b" /> User Satisfaction (CSAT)
             </h3>
-            <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "#64748b" }}>
+            <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "var(--muted)" }}>
               In-app ratings from rural &amp; urban users ({stats.satisfaction?.totalResponses || 0} total responses).
             </p>
 
@@ -569,23 +590,23 @@ export default function AdminCommandCenter({ token, onBack }) {
               <ProgressRow
                 key={star}
                 label={`${star} ★`}
-                count={stats.satisfaction?.breakdown?.[star] || 0}
+                count={stats.satisfaction?.breakdown?.[star]}
                 total={stats.satisfaction?.totalResponses || 0}
                 color={star >= 4 ? "#10b981" : star === 3 ? "#f59e0b" : "#ef4444"}
               />
             ))}
 
             {stats.satisfaction?.recentComments?.length > 0 && (
-              <div style={{ marginTop: "14px", borderTop: "1px solid #e2e8f0", paddingTop: "12px" }}>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#475569", marginBottom: "8px" }}>RECENT COMMENTS</div>
+              <div style={{ marginTop: "14px", borderTop: "1px solid var(--edge)", paddingTop: "12px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 800, color: "var(--muted)", marginBottom: "8px" }}>RECENT COMMENTS</div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "190px", overflowY: "auto" }}>
                   {stats.satisfaction.recentComments.map((c) => (
-                    <div key={c.id} style={{ background: "#f8fafc", padding: "9px 11px", borderRadius: "10px", fontSize: "12.5px" }}>
+                    <div key={c.id} style={{ background: "var(--field)", padding: "9px 11px", borderRadius: "10px", fontSize: "12.5px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, marginBottom: "3px" }}>
                         <span>{c.username} • {"★".repeat(c.rating)}</span>
-                        <span style={{ color: "#64748b", fontWeight: 600 }}>{formatRelative(c.created_at)}</span>
+                        <span style={{ color: "var(--muted)", fontWeight: 600 }}>{formatRelative(c.created_at)}</span>
                       </div>
-                      {c.comment && <div style={{ color: "#334155" }}>{c.comment}</div>}
+                      {c.comment && <div style={{ color: "var(--ink)" }}>{c.comment}</div>}
                     </div>
                   ))}
                 </div>
@@ -596,7 +617,7 @@ export default function AdminCommandCenter({ token, onBack }) {
       )}
 
       {/* ==================== TAB 3: USERS, ACTIVE DEVICES & BLOCKED EMAILS ==================== */}
-      {activeTab === "security" && (
+      {activeTab === "security" && usersAvailable && (
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           {/* REGISTERED USERS & PER-ACCOUNT DEVICE COUNTS */}
           <div style={cardStyle}>
@@ -605,7 +626,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                 <h2 style={{ margin: 0, fontSize: "18px", display: "flex", alignItems: "center", gap: "8px" }}>
                   <UserCheck size={20} color="#10b981" /> Accounts &amp; Logged-In Devices ({filteredUsersList.length})
                 </h2>
-                <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "#64748b" }}>
+                <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
                   Inspect how many devices are active per account and force-logout or block suspicious emails immediately.
                 </p>
               </div>
@@ -616,7 +637,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                   placeholder="Search user, @handle, or email..."
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  style={{ padding: "9px 10px 9px 36px", borderRadius: "9px", border: "1px solid #cbd5e1", fontSize: "13px", width: "100%", outline: "none" }}
+                  style={{ padding: "9px 10px 9px 36px", borderRadius: "9px", border: "1px solid var(--edge)", fontSize: "13px", width: "100%", outline: "none" }}
                 />
               </div>
             </div>
@@ -624,7 +645,7 @@ export default function AdminCommandCenter({ token, onBack }) {
             <div style={{ overflowX: "auto", maxHeight: "380px", overflowY: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", textAlign: "left" }}>
                 <thead>
-                  <tr style={{ background: "#f8fafc", color: "#64748b", borderBottom: "2px solid #e2e8f0" }}>
+                  <tr style={{ background: "var(--field)", color: "var(--muted)", borderBottom: "2px solid #e2e8f0" }}>
                     <th style={{ padding: "10px" }}>User</th>
                     <th style={{ padding: "10px" }}>Email</th>
                     <th style={{ padding: "10px" }}>Devices</th>
@@ -636,12 +657,12 @@ export default function AdminCommandCenter({ token, onBack }) {
                 </thead>
                 <tbody>
                   {filteredUsersList.map((u) => (
-                    <tr key={u.id} style={{ borderBottom: "1px solid #e2e8f0", background: u.is_blocked ? "#fef2f2" : "white" }}>
+                    <tr key={u.id} style={{ borderBottom: "1px solid var(--edge)", background: u.is_blocked ? "#fef2f2" : "white" }}>
                       <td style={{ padding: "10px" }}>
                         <div style={{ fontWeight: 800 }}>{u.username}</div>
-                        <div style={{ fontSize: "11px", color: "#64748b" }}>@{u.login_username} • {u.auth_provider}</div>
+                        <div style={{ fontSize: "11px", color: "var(--muted)" }}>@{u.login_username} • {u.auth_provider}</div>
                       </td>
-                      <td style={{ padding: "10px", color: "#334155", wordBreak: "break-all" }}>{u.email}</td>
+                      <td style={{ padding: "10px", color: "var(--ink)", wordBreak: "break-all" }}>{u.email}</td>
                       <td style={{ padding: "10px" }}>
                         <span
                           title={(u.device_names || []).join(", ") || "No active devices"}
@@ -656,7 +677,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                         </span>
                       </td>
                       <td style={{ padding: "10px", fontWeight: 700, textTransform: "uppercase" }}>{u.preferred_language || "en"}</td>
-                      <td style={{ padding: "10px", color: "#64748b" }}>{formatRelative(u.last_active)}</td>
+                      <td style={{ padding: "10px", color: "var(--muted)" }}>{formatRelative(u.last_active)}</td>
                       <td style={{ padding: "10px" }}>
                         {u.is_blocked ? (
                           <span style={{ color: "#dc2626", fontWeight: 800 }}>🚫 Blocked</span>
@@ -671,7 +692,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                               disabled={loading}
                               onClick={() => handleForceLogout(u)}
                               title="Force logout all devices"
-                              style={{ padding: "6px 9px", borderRadius: "8px", border: "1px solid #cbd5e1", background: "#fff", color: "#0f172a", fontSize: "11.5px", fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                              style={{ padding: "6px 9px", borderRadius: "8px", border: "1px solid var(--edge)", background: "var(--field)", color: "var(--ink)", fontSize: "11.5px", fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
                             >
                               <LogOut size={13} /> Logout
                             </button>
@@ -717,7 +738,7 @@ export default function AdminCommandCenter({ token, onBack }) {
             <h3 style={{ margin: "0 0 6px 0", fontSize: "17px", color: "#991b1b", display: "flex", alignItems: "center", gap: "8px" }}>
               <Ban size={19} /> Blocked Emails Security List ({blockedEmails.length})
             </h3>
-            <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "#64748b" }}>
+            <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "var(--muted)" }}>
               Blocked emails cannot log in, use Google Sign-In, or create a new account until unblocked.
             </p>
 
@@ -728,14 +749,14 @@ export default function AdminCommandCenter({ token, onBack }) {
                 placeholder="Email to block (e.g., abuse@example.com)"
                 value={manualBlockEmail}
                 onChange={(e) => setManualBlockEmail(e.target.value)}
-                style={{ flex: 2, minWidth: "200px", padding: "10px 12px", borderRadius: "9px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                style={{ flex: 2, minWidth: "200px", padding: "10px 12px", borderRadius: "9px", border: "1px solid var(--edge)", fontSize: "13px" }}
               />
               <input
                 type="text"
                 placeholder="Reason (optional)"
                 value={manualBlockReason}
                 onChange={(e) => setManualBlockReason(e.target.value)}
-                style={{ flex: 2, minWidth: "180px", padding: "10px 12px", borderRadius: "9px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                style={{ flex: 2, minWidth: "180px", padding: "10px 12px", borderRadius: "9px", border: "1px solid var(--edge)", fontSize: "13px" }}
               />
               <button
                 disabled={loading || !manualBlockEmail.trim()}
@@ -747,7 +768,7 @@ export default function AdminCommandCenter({ token, onBack }) {
             </div>
 
             {blockedEmails.length === 0 ? (
-              <p style={{ color: "#64748b", fontSize: "13px", margin: 0 }}>No blocked emails right now.</p>
+              <p style={{ color: "var(--muted)", fontSize: "13px", margin: 0 }}>No blocked emails right now.</p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {blockedEmails.map((b) => (
@@ -761,7 +782,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                     <button
                       disabled={loading}
                       onClick={() => handleUnblockEmail(b.email)}
-                      style={{ padding: "7px 13px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: "8px", fontWeight: 800, fontSize: "12px", cursor: "pointer", color: "#0f172a" }}
+                      style={{ padding: "7px 13px", background: "var(--field)", border: "1px solid var(--edge)", borderRadius: "8px", fontWeight: 800, fontSize: "12px", cursor: "pointer", color: "var(--ink)" }}
                     >
                       Unblock
                     </button>
@@ -782,7 +803,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                 <h2 style={{ margin: 0, fontSize: "18px", display: "flex", alignItems: "center", gap: "8px" }}>
                   <Send size={19} color="#2563eb" /> Manual Push Broadcast (EN + తెలుగు)
                 </h2>
-                <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "#64748b" }}>
+                <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
                   Reach: {stats.activeSubscribers} subscribed user(s) • Total Pushes Sent: {stats.logs?.total_sent || 0}
                 </p>
               </div>
@@ -801,27 +822,27 @@ export default function AdminCommandCenter({ token, onBack }) {
                 <button
                   type="button"
                   onClick={() => { setTargetMode("all"); setSelectedUserObj(null); }}
-                  style={{ flex: 1, padding: "11px", borderRadius: "9px", cursor: "pointer", fontWeight: 800, fontSize: "13px", border: targetMode === "all" ? "2px solid #2563eb" : "1px solid #cbd5e1", background: targetMode === "all" ? "#eff6ff" : "#fff", color: targetMode === "all" ? "#1d4ed8" : "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                  style={{ flex: 1, padding: "11px", borderRadius: "9px", cursor: "pointer", fontWeight: 800, fontSize: "13px", border: targetMode === "all" ? "2px solid #2563eb" : "1px solid var(--edge)", background: targetMode === "all" ? "#eff6ff" : "#fff", color: targetMode === "all" ? "#1d4ed8" : "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
                 >
                   <Users size={15} /> Broadcast to Everyone
                 </button>
                 <button
                   type="button"
                   onClick={() => setTargetMode("specific")}
-                  style={{ flex: 1, padding: "11px", borderRadius: "9px", cursor: "pointer", fontWeight: 800, fontSize: "13px", border: targetMode === "specific" ? "2px solid #2563eb" : "1px solid #cbd5e1", background: targetMode === "specific" ? "#eff6ff" : "#fff", color: targetMode === "specific" ? "#1d4ed8" : "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                  style={{ flex: 1, padding: "11px", borderRadius: "9px", cursor: "pointer", fontWeight: 800, fontSize: "13px", border: targetMode === "specific" ? "2px solid #2563eb" : "1px solid var(--edge)", background: targetMode === "specific" ? "#eff6ff" : "#fff", color: targetMode === "specific" ? "#1d4ed8" : "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
                 >
                   <User size={15} /> Target Specific User
                 </button>
               </div>
 
               {targetMode === "specific" && (
-                <div style={{ background: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                <div style={{ background: "var(--field)", padding: "14px", borderRadius: "10px", border: "1px solid var(--edge)" }}>
                   {selectedUserObj ? (
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#dbeafe", padding: "10px 14px", borderRadius: "8px" }}>
                       <div>
                         <b style={{ color: "#1e3a8a" }}>👤 {selectedUserObj.username} ({selectedUserObj.email})</b>
                       </div>
-                      <button type="button" onClick={() => setSelectedUserObj(null)} style={{ background: "#fff", border: "1px solid #cbd5e1", borderRadius: "6px", padding: "5px 9px", cursor: "pointer", fontWeight: 800, color: "#dc2626" }}>
+                      <button type="button" onClick={() => setSelectedUserObj(null)} style={{ background: "var(--field)", border: "1px solid var(--edge)", borderRadius: "6px", padding: "5px 9px", cursor: "pointer", fontWeight: 800, color: "#dc2626" }}>
                         Change
                       </button>
                     </div>
@@ -832,17 +853,17 @@ export default function AdminCommandCenter({ token, onBack }) {
                         placeholder="Search user by name or email..."
                         value={broadcastUserSearch}
                         onChange={(e) => setBroadcastUserSearch(e.target.value)}
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", marginBottom: "8px", fontSize: "13px" }}
+                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid var(--edge)", marginBottom: "8px", fontSize: "13px" }}
                       />
                       <div style={{ maxHeight: "150px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "5px" }}>
                         {filteredBroadcastUsers.map((u) => (
                           <div
                             key={u.id}
                             onClick={() => setSelectedUserObj(u)}
-                            style={{ padding: "8px 11px", background: "#fff", border: "1px solid #e2e8f0", borderRadius: "7px", cursor: "pointer", display: "flex", justifyContent: "space-between", fontSize: "13px" }}
+                            style={{ padding: "8px 11px", background: "var(--field)", border: "1px solid var(--edge)", borderRadius: "7px", cursor: "pointer", display: "flex", justifyContent: "space-between", fontSize: "13px" }}
                           >
                             <span><b>{u.username}</b> ({u.email})</span>
-                            <span style={{ fontWeight: 800, color: "#475569" }}>{(u.preferred_language || "en").toUpperCase()}</span>
+                            <span style={{ fontWeight: 800, color: "var(--muted)" }}>{(u.preferred_language || "en").toUpperCase()}</span>
                           </div>
                         ))}
                       </div>
@@ -851,16 +872,16 @@ export default function AdminCommandCenter({ token, onBack }) {
                 </div>
               )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "12px" }}>
                 <div>
                   <label style={{ fontSize: "12px", fontWeight: 800, color: "#2563eb", display: "block", marginBottom: "4px" }}>English Title</label>
-                  <input type="text" value={broadcastTitleEn} onChange={(e) => setBroadcastTitleEn(e.target.value)} placeholder="e.g., Subhams PMMS Update" style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", marginBottom: "8px" }} />
-                  <textarea value={broadcastBodyEn} onChange={(e) => setBroadcastBodyEn(e.target.value)} placeholder="Hey {{name}}, ..." style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", height: "72px" }} />
+                  <input type="text" value={broadcastTitleEn} onChange={(e) => setBroadcastTitleEn(e.target.value)} placeholder="e.g., Subhams PMMS Update" style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid var(--edge)", marginBottom: "8px" }} />
+                  <textarea value={broadcastBodyEn} onChange={(e) => setBroadcastBodyEn(e.target.value)} placeholder="Hey {{name}}, ..." style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid var(--edge)", height: "72px" }} />
                 </div>
                 <div>
                   <label style={{ fontSize: "12px", fontWeight: 800, color: "#059669", display: "block", marginBottom: "4px" }}>తెలుగు శీర్షిక (Optional)</label>
-                  <input type="text" value={broadcastTitleTe} onChange={(e) => setBroadcastTitleTe(e.target.value)} placeholder="ఉదా: సుభమ్స్ కొత్త అప్‌డేట్" style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", marginBottom: "8px" }} />
-                  <textarea value={broadcastBodyTe} onChange={(e) => setBroadcastBodyTe(e.target.value)} placeholder="హే {{name}}, ..." style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", height: "72px" }} />
+                  <input type="text" value={broadcastTitleTe} onChange={(e) => setBroadcastTitleTe(e.target.value)} placeholder="ఉదా: సుభమ్స్ కొత్త అప్‌డేట్" style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid var(--edge)", marginBottom: "8px" }} />
+                  <textarea value={broadcastBodyTe} onChange={(e) => setBroadcastBodyTe(e.target.value)} placeholder="హే {{name}}, ..." style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid var(--edge)", height: "72px" }} />
                 </div>
               </div>
 
@@ -904,7 +925,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                 te: "privacy_text_te",
               },
             ].map((item) => (
-              <div key={item.flag} style={{ background: "#f8fafc", padding: "14px", borderRadius: "12px", border: "1px solid #e2e8f0", marginBottom: "12px" }}>
+              <div key={item.flag} style={{ background: "var(--field)", padding: "14px", borderRadius: "12px", border: "1px solid var(--edge)", marginBottom: "12px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                   <strong style={{ display: "flex", alignItems: "center", gap: "7px", fontSize: "14px" }}>{item.icon} {item.title}</strong>
                   <label style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 800, fontSize: "12.5px", cursor: "pointer" }}>
@@ -912,9 +933,9 @@ export default function AdminCommandCenter({ token, onBack }) {
                     {settings[item.flag] ? "Active 🟢" : "Paused ⚪"}
                   </label>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "10px" }}>
-                  <textarea value={settings[item.en] || ""} onChange={(e) => setSettings({ ...settings, [item.en]: e.target.value })} placeholder="English template" style={{ width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid #cbd5e1", height: "58px", fontSize: "12.5px" }} />
-                  <textarea value={settings[item.te] || ""} onChange={(e) => setSettings({ ...settings, [item.te]: e.target.value })} placeholder="Telugu template" style={{ width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid #cbd5e1", height: "58px", fontSize: "12.5px" }} />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "10px" }}>
+                  <textarea value={settings[item.en] || ""} onChange={(e) => setSettings({ ...settings, [item.en]: e.target.value })} placeholder="English template" style={{ width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid var(--edge)", height: "58px", fontSize: "12.5px" }} />
+                  <textarea value={settings[item.te] || ""} onChange={(e) => setSettings({ ...settings, [item.te]: e.target.value })} placeholder="Telugu template" style={{ width: "100%", padding: "9px", borderRadius: "8px", border: "1px solid var(--edge)", height: "58px", fontSize: "12.5px" }} />
                 </div>
               </div>
             ))}

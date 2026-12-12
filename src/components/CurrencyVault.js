@@ -104,6 +104,7 @@ export default function CurrencyVault({
 
             <button
               type="button"
+              className="vault-privacy-button"
               onClick={onTogglePrivacy}
               aria-label={t("privacyToggle")}
               title={t("privacyToggle")}
@@ -152,6 +153,7 @@ export default function CurrencyVault({
         >
           <button
             type="button"
+            className="vault-adaptive-button"
             onClick={() => setShowAdaptiveTip((v) => !v)}
             aria-expanded={showAdaptiveTip}
             title={adaptiveTipText}
@@ -175,6 +177,7 @@ export default function CurrencyVault({
 
           <button
             type="button"
+            className="vault-collapse-button"
             onClick={toggleTray}
             aria-expanded={trayOpen}
             aria-label={trayOpen ? "Hide notes and coins" : "Show notes and coins"}
@@ -200,6 +203,7 @@ export default function CurrencyVault({
       {/* OPTIONAL 1-LINE ADAPTIVE EXPLANATION WHEN GREEN LEAF IS TAPPED */}
       {showAdaptiveTip && (
         <div
+          className="vault-adaptive-tip"
           style={{
             marginTop: "8px",
             padding: "6px 10px",
@@ -219,6 +223,7 @@ export default function CurrencyVault({
       {/* SLIM, ZERO-BLOAT COMPACT CASH STRIP */}
       {trayOpen && (
         <div
+          className="vault-cash-tray"
           onMouseLeave={() => setHoveredValue(null)}
           style={{
             marginTop: "10px",
@@ -230,11 +235,11 @@ export default function CurrencyVault({
           }}
         >
           {hideBalance ? (
-            <div style={{ fontSize: "12px", fontWeight: 700, color: "#64748b", textAlign: "center", padding: "2px 0" }}>
+            <div className="vault-cash-empty" style={{ fontSize: "12px", fontWeight: 700, color: "#64748b", textAlign: "center", padding: "2px 0" }}>
               {t("privacyModeOn")}
             </div>
           ) : value <= 0 ? (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "7px", fontSize: "12px", fontWeight: 700, color: "#64748b", padding: "2px 0" }}>
+            <div className="vault-cash-empty" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "7px", fontSize: "12px", fontWeight: 700, color: "#64748b", padding: "2px 0" }}>
               <Wallet size={15} /> {t("addIncomeVault")}
             </div>
           ) : (
@@ -318,6 +323,7 @@ export default function CurrencyVault({
               {/* SHOW SUBTOTAL INLINE ONLY WHEN A NOTE OR COIN IS TAPPED / HOVERED */}
               {activeItem && (
                 <div
+                  className="vault-subtotal"
                   aria-live="polite"
                   style={{
                     marginLeft: "auto",

@@ -1,108 +1,185 @@
-import { toISTDateKey, translate } from "./i18n";
-import {
-  deliverJpgBlob,
-  renderSingleReceiptBlob,
-  renderStatementBlob,
-} from "./canvasReceiptRenderer";
+import { createReceiptExporter } from "./receiptExport";
+import { deliverJpgBlob } from "./canvasReceiptRenderer";
+import { translate } from "./i18n";
+import { getPaymentMethodInfo } from "./paymentMethod";
+import { getCategoryIcon } from "./categoryVisual";
+import { waitFor } from "@testing-library/react";
 
-export const createReceiptExporter = (context) => {
-  const {
-    allTransactions,
-    transactions,
-    exportScope,
-    filterStartDate,
-    filterEndDate,
-    language,
-    userProfile,
-    tokenRef,
-    authFetch,
+const originalShare = Object.getOwnPropertyDescriptor(navigator, "share");
+const originalCanShare = Object.getOwnPropertyDescriptor(navigator, "canShare");
+const originalCreateObjectUrl = URL.createObjectURL;
+const originalRevokeObjectUrl = URL.revokeObjectURL;
+const originalImageDecode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode");
+const originalImageNaturalWidth = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth");
+
+const installNavigatorMethod = (name, value) => {
+  Object.defineProperty(navigator, name, { configurable: true, value });
+};
+
+let ctx;
+const makeExporter = (extra = {}) => {
+  const setExportingFormat = jest.fn();
+  const showToast = jest.fn();
+  const transaction = {
+    _id: "receipt-1",
+    type: "expense",
+    title: "Market",
+    amount: 1234,
+    category: "Grocery",
+    date: "2026-03-16",
+    payment_method: "upi:phonepe",
+    remark: "తెలుగు note",
+  };
+  const exporter = createReceiptExporter({
+    allTransactions: [transaction],
+    transactions: [transaction],
+    exportScope: "all",
+    filterStartDate: "",
+    filterEndDate: "",
+    language: "te",
+    userProfile: { username: "Test User" },
+    tokenRef: { current: null },
+    authFetch: jest.fn(),
     setExportingFormat,
     showToast,
-    isMobileDevice,
-  } = context;
-
-  const exportStatement = async () => {
-    const sourceList = exportScope === "all" ? allTransactions : transactions;
-    if (!sourceList || sourceList.length === 0) {
-      return showToast(translate(language, "noTransactionsToExport"), "error");
-    }
-
-    setExportingFormat("jpg");
-
-    if (tokenRef?.current) {
-      authFetch("/notifications/track-feature", {
-        method: "POST",
-        body: JSON.stringify({ feature_name: "jpg_report_downloaded" }),
-      }).catch(() => {});
-    }
-
-    try {
-      const blob = await renderStatementBlob({
-        transactions: sourceList,
-        scope: exportScope,
-        filterStartDate,
-        filterEndDate,
-        username: userProfile?.username || "User",
-        language,
-      });
-
-      const fileName = `Subhams_${
-        exportScope === "all" ? "All_Records" : "Filtered"
-      }_${toISTDateKey()}.jpg`;
-
-      await deliverJpgBlob({
-        blob,
-        fileName,
-        action: "download",
-        shareTitle: "Subhams Statement",
-      });
-
-      showToast(translate(language, "statementSaved"), "success");
-    } catch (error) {
-      console.error("Could not generate statement JPG.", error);
-      showToast("Could not generate JPG image.", "error");
-    } finally {
-      setExportingFormat("");
-    }
-  };
-
-  const downloadSingleReceiptJpg = async (transaction, action = "download") => {
-    setExportingFormat("receipt");
-
-    try {
-      const blob = await renderSingleReceiptBlob({
-        transaction,
-        username: userProfile?.username || "User",
-        language,
-      });
-
-      const safeName = String(transaction.title || "Receipt")
-        .replace(/[^a-z0-9]/gi, "_")
-        .slice(0, 24);
-      const fileName = `Subhams_Receipt_${safeName}_${toISTDateKey(
-        transaction.date || ""
-      )}.jpg`;
-
-      const mode = action === "share" && isMobileDevice() ? "share" : "download";
-      const result = await deliverJpgBlob({
-        blob,
-        fileName,
-        action: mode,
-        shareTitle: "Subhams Receipt",
-      });
-
-      if (result === "shared") {
-        showToast(translate(language, "receiptShared"), "success");
-      } else if (result === "downloaded") {
-        showToast(translate(language, "receiptSaved"), "success");
-      }
-    } catch (error) {
-      console.error("Could not export receipt JPG.", error);
-      showToast("Could not export receipt JPG.", "error");
-    } finally {
-      setExportingFormat("");
-    }
-  };
-
-  return { exportStatement, downloadSingleReceiptJpg };
+    formatTransactionDate: (value) => String(value),
+    formatDateTime: (value) => String(value),
+    isDuplicateCategoryTitle: () => false,
+    exportInFlightRef: { current: false },
+    paymentMethodsById: {},
+    ...extra,
+  });
+  return { exporter, showToast, setExportingFormat, transaction };
 };
+
+beforeEach(() => {
+
+  ctx = {
+    beginPath: jest.fn(), closePath: jest.fn(), moveTo: jest.fn(), lineTo: jest.fn(),
+    quadraticCurveTo: jest.fn(), fill: jest.fn(), fillRect: jest.fn(), drawImage: jest.fn(),
+    fillText: jest.fn(), createLinearGradient: () => ({addColorStop: jest.fn()}),
+    measureText: text => ({width: String(text).length * 13}),
+  };
+  jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx);
+  jest.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb =>
+    cb(new Blob([new Uint8Array(2048)], {type:"image/jpeg"})));
+  Object.defineProperty(HTMLImageElement.prototype, "decode", {
+    configurable: true,
+    value: jest.fn().mockResolvedValue(undefined),
+  });
+  Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", {
+    configurable: true,
+    get: () => 1,
+  });
+  URL.createObjectURL = jest.fn(() => "blob:receipt-test");
+  URL.revokeObjectURL = jest.fn();
+});
+
+afterEach(() => {
+  if (originalShare) Object.defineProperty(navigator, "share", originalShare);
+  else delete navigator.share;
+  if (originalCanShare) Object.defineProperty(navigator, "canShare", originalCanShare);
+  else delete navigator.canShare;
+  URL.createObjectURL = originalCreateObjectUrl;
+  URL.revokeObjectURL = originalRevokeObjectUrl;
+  if (originalImageDecode) Object.defineProperty(HTMLImageElement.prototype, "decode", originalImageDecode);
+  else delete HTMLImageElement.prototype.decode;
+  if (originalImageNaturalWidth) Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", originalImageNaturalWidth);
+  else delete HTMLImageElement.prototype.naturalWidth;
+  jest.restoreAllMocks();
+});
+
+it("exports a branded receipt with amount, Telugu note and selected payment method", async () => {
+  const share = jest.fn().mockResolvedValue(undefined);
+  installNavigatorMethod("share", share);
+  installNavigatorMethod("canShare", jest.fn(() => true));
+  const requestAnimationFrame = jest.spyOn(global, "requestAnimationFrame").mockImplementation((callback) => {
+    callback(0);
+    return 1;
+  });
+  const { exporter, showToast, setExportingFormat, transaction } = makeExporter();
+  transaction.category = "Amazon";
+
+  await exporter.downloadSingleReceiptJpg(transaction, "share");
+
+  const labels = ctx.fillText.mock.calls.map(([value]) => value);
+  expect(labels).toEqual(expect.arrayContaining(["Subhams","₹1,234","PhonePe · UPI","తెలుగు note"]));
+  const icons = ctx.drawImage.mock.calls.map(([img]) => img.getAttribute("src"));
+  expect(icons).toEqual(expect.arrayContaining([getCategoryIcon("Amazon"),getPaymentMethodInfo("upi:phonepe").icon]));
+  expect(share).toHaveBeenCalledTimes(1);
+  expect(showToast).toHaveBeenCalledWith(translate("te", "receiptShared"), "success");
+  expect(setExportingFormat).toHaveBeenLastCalledWith("");
+  requestAnimationFrame.mockRestore();
+});
+
+it("waits for category icon decoding before rasterizing the receipt JPG", async () => {
+  let resolveDecode;
+  const decodePromise = new Promise((resolve) => { resolveDecode = resolve; });
+  Object.defineProperty(HTMLImageElement.prototype, "decode", {
+    configurable: true,
+    value: jest.fn(() => decodePromise),
+  });
+  const requestAnimationFrame = jest.spyOn(global, "requestAnimationFrame").mockImplementation((callback) => {
+    callback(0);
+    return 1;
+  });
+  const { exporter, transaction } = makeExporter();
+  transaction.category = "Amazon";
+
+  const exportPromise = exporter.downloadSingleReceiptJpg(transaction, "download");
+  await waitFor(() => expect(HTMLImageElement.prototype.decode).toHaveBeenCalled());
+  expect(ctx.drawImage).not.toHaveBeenCalled();
+  await exporter.downloadSingleReceiptJpg(transaction, 'download');
+  resolveDecode();
+  await exportPromise;
+
+  expect(ctx.drawImage).toHaveBeenCalledTimes(2);
+  requestAnimationFrame.mockRestore();
+});
+
+it("masks amounts in the actual preview JPG", async () => {
+  const { exporter, transaction } = makeExporter({hideBalance:true});
+  const result = await exporter.downloadSingleReceiptJpg(transaction,"preview");
+  expect(result.blob.type).toBe("image/jpeg");
+  const labels = ctx.fillText.mock.calls.map(([value]) => value);
+  expect(labels).toContain("₹••••");
+  expect(labels).not.toContain("₹1,234");
+});
+
+it("does not download when native file sharing is cancelled", async () => {
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  installNavigatorMethod("share", jest.fn().mockRejectedValue(Object.assign(new Error("cancelled"), { name: "AbortError" })));
+  installNavigatorMethod("canShare", jest.fn(() => true));
+  const blob = new Blob(["jpeg-data"], { type: "image/jpeg" });
+
+  await expect(deliverJpgBlob({ blob, fileName: "receipt.jpg", action: "share" })).resolves.toBe("cancelled");
+  expect(click).not.toHaveBeenCalled();
+});
+
+it("offers an explicit unsupported result instead of silently downloading on Share", async () => {
+  installNavigatorMethod("share", undefined);
+  installNavigatorMethod("canShare", undefined);
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const blob = new Blob(["jpeg-data"], { type: "image/jpeg" });
+
+  await expect(deliverJpgBlob({ blob, fileName: "receipt.jpg", action: "share" })).resolves.toBe("unsupported");
+  expect(click).not.toHaveBeenCalled();
+});
+
+it("tracks only successful deliveries and uses the settlement date in the receipt", async () => {
+  const trackPmFeature = jest.fn();
+  const { exporter, transaction } = makeExporter({trackPmFeature});
+  transaction.created_at = "2025-02-10T00:00:00Z";
+  await exporter.downloadSingleReceiptJpg(transaction, "preview");
+  expect(ctx.fillText.mock.calls.map(([value]) => value)).toContain(transaction.date);
+  expect(trackPmFeature).not.toHaveBeenCalled();
+  installNavigatorMethod("canShare", () => true);
+  installNavigatorMethod("share", jest.fn().mockRejectedValueOnce(
+    Object.assign(new Error("Cancelled"), {name:"AbortError"})
+  ).mockResolvedValueOnce(undefined));
+  await exporter.downloadSingleReceiptJpg(transaction, "share");
+  expect(trackPmFeature).not.toHaveBeenCalled();
+  await exporter.downloadSingleReceiptJpg(transaction, "share");
+  expect(trackPmFeature).toHaveBeenCalledTimes(1);
+  expect(trackPmFeature).toHaveBeenCalledWith("jpg_receipt_downloaded");
+});

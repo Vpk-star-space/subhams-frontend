@@ -16,27 +16,6 @@ const formatShortDate = (value) => {
   return match ? `${match[3]}-${match[2]}-${match[1]}` : "—";
 };
 
-const formatIstDateTime = (value, language = "en") => {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return formatShortDate(value);
-  const locale = language === "te" ? "te-IN" : "en-IN";
-  try {
-    const [year, month, day] = toISTDateKey(d).split("-").map(Number);
-    const datePart = new Intl.DateTimeFormat(locale, {
-      timeZone: "UTC",
-      dateStyle: "medium",
-    }).format(new Date(Date.UTC(year, month - 1, day, 12)));
-    const timePart = new Intl.DateTimeFormat(locale, {
-      timeZone: "Asia/Kolkata",
-      timeStyle: "short",
-    }).format(d);
-    return `${datePart}, ${timePart}`;
-  } catch {
-    return formatShortDate(value);
-  }
-};
-
 const isDuplicateTitle = (title, category, language = "en") => {
   const normTitle = String(title || "").trim().toLowerCase();
   const normCat = String(category || "").trim().toLowerCase();
@@ -207,203 +186,99 @@ const canvasToJpegBlob = (canvas, quality = 0.93) =>
 /**
  * Renders a single Liquid Glass transaction receipt directly to a JPEG Blob.
  */
-export const renderSingleReceiptBlob = async ({
-  transaction,
-  username = "User",
-  language = "en",
-}) => {
-  const t = (key) => translate(language, key);
-  const isInc = transaction.type === "income";
-  const isExp = transaction.type === "expense";
-  const accent = isInc ? "#059669" : isExp ? "#dc2626" : "#d97706";
-  const statusText = t(isInc ? "received" : isExp ? "paid" : "pending");
-  const category = transaction.category || "Other";
-  const categoryText = `${categoryEmoji(category)} ${translateCategory(language, category)}`;
-  const showTitle =
-    Boolean(String(transaction.title || "").trim()) &&
-    !isDuplicateTitle(transaction.title, category, language);
-  const timestamp =
-    transaction.created_at ||
-    transaction.createdAt ||
-    transaction.updated_at ||
-    transaction.updatedAt;
-  const dateTime = timestamp
-    ? formatIstDateTime(timestamp, language)
-    : formatShortDate(transaction.date);
-  const wordsText = amountInWords(transaction.amount, language);
-  const remarkText = String(transaction.remark || "").trim();
+async function decodeMark(src) {
+  if (!src) return null;
+  const img = new Image();
+  img.src = src;
+  if (img.decode) await img.decode();
+  else if (!img.complete) await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = reject;
+  });
+  if (!img.naturalWidth) throw new Error("Missing receipt artwork");
+  return img;
+}
 
-  // Measure wrapped text first to size canvas accurately
-  const width = 960;
-  const pad = 44;
-  const cardX = pad;
-  const cardW = width - pad * 2;
-  const innerPad = 44;
-  const contentW = cardW - innerPad * 2;
-
-  const probe = document.createElement("canvas").getContext("2d");
-  probe.font = `800 26px ${FONT_STACK}`;
-  const wordsLines = wrapLines(probe, wordsText, contentW - 20, 4);
-  probe.font = `900 32px ${FONT_STACK}`;
-  const titleLines = showTitle ? wrapLines(probe, transaction.title, contentW - 20, 2) : [];
-  probe.font = `700 24px ${FONT_STACK}`;
-  const remarkLines = remarkText ? wrapLines(probe, remarkText, contentW - 48, 4) : [];
-
-  const remarkBlockH = remarkLines.length ? 76 + remarkLines.length * 32 : 0;
-  const titleBlockH = titleLines.length ? 22 + titleLines.length * 40 : 0;
-  const cardH =
-    118 + // header
-    120 + // amount
-    44 +
-    wordsLines.length * 34 +
-    titleBlockH +
-    82 + // category pill
-    140 + // date & account row
-    (remarkBlockH ? remarkBlockH + 26 : 0) +
-    36;
-  const height = pad + cardH + 64;
-
+export async function renderSingleReceiptBlob({
+  transaction, username, language, theme, hideBalance, dateTime, categoryIcon, paymentInfo, duplicateTitle
+}) {
+  const [categoryMark, paymentMark] = await Promise.all([
+    decodeMark(categoryIcon), decodeMark(paymentInfo?.icon), document.fonts?.ready
+  ]);
+  const t = key => translate(language, key);
+  const {type, category, title, remark, amount} = transaction;
+  const dark = theme === "midnight";
+  const ink = dark ? "#f4f8ff" : "#10224a";
+  const muted = dark ? "#c1d2ef" : "#455a79";
+  const panel = dark ? "#182947" : "#eef5ff";
+  const status = type === "income" ? "received" : type === "expense" ? "paid" : "pending";
+  const accent = {received: "#007048", paid: "#c62c46", pending: "#985004"}[status];
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = 960;
   const ctx = canvas.getContext("2d");
-
-  drawLiquidBackdrop(ctx, width, height);
-  drawGlassCard(ctx, cardX, pad, cardW, cardH, 36);
-
-  // Header
-  let y = pad + 72;
-  drawBrandWordmark(ctx, cardX + innerPad, y, 48);
-
-  // Status pill
-  ctx.font = `900 20px ${FONT_STACK}`;
-  const pillW = Math.max(122, ctx.measureText(statusText).width + 46);
-  const pillX = cardX + cardW - innerPad - pillW;
-  const pillY = y - 36;
-  roundedRectPath(ctx, pillX, pillY, pillW, 46, 23);
-  ctx.fillStyle = accent;
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(statusText, pillX + pillW / 2, pillY + 23);
-
-  // Divider
-  y += 28;
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cardX + innerPad, y);
-  ctx.lineTo(cardX + cardW - innerPad, y);
-  ctx.stroke();
-
-  // Amount
-  const centerX = width / 2;
+  const lines = (text, font) => {
+    ctx.font = font + " " + FONT_STACK;
+    return wrapLines(ctx, text, 748, Infinity);
+  };
+  const words = lines(hideBalance ? t("balanceHidden") : amountInWords(amount, language), "600 26px");
+  const names = lines(duplicateTitle ? "" : title, "700 30px");
+  const notes = lines(remark, "500 25px");
+  const height = 646 + words.length * 39 + names.length * 44 + (paymentInfo ? 86 : 0) + (notes.length ? 83 + notes.length * 39 : 0);
+  canvas.height = height;
+  function box(x,y,w,h,r,color) {
+    roundedRectPath(ctx,x,y,w,h,r);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  function text(value,x,y,size,weight,color,width,align="left") {
+    ctx.font = weight + " " + size + "px " + FONT_STACK;
+    ctx.textAlign = align;
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(value,x,y,width);
+  }
+  const bg = ctx.createLinearGradient(0,0,960,height);
+  bg.addColorStop(0, dark ? "#12477f" : "#9adaff");
+  bg.addColorStop(.58, dark ? "#08172f" : "#e0ecff");
+  bg.addColorStop(1, dark ? "#1f3160" : "#c2aeff");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0,0,960,height);
+  box(38,38,884,height-112,38,dark ? "#5276a5" : "#ffffff");
+  box(40,40,880,height-116,36,dark ? "#0c1931" : "#fbfdff");
+  text("Subhams",85,103,43,800,dark ? ink : "#dc580d",270);
+  text("P M M S",88,145,18,700,muted,175);
+  box(638,80,234,60,30,accent);
+  text(t(status),755,111,24,700,"#fff",200,"center");
+  box(86,181,788,2,1,dark ? "#304467" : "#d5e3f5");
+  text(hideBalance ? "₹••••" : "₹" + Number(amount).toLocaleString("en-IN"),480,263,84,800,ink,772,"center");
+  let y = 342;
+  for (const word of words) {text(word,480,y,26,600,muted,760,"center"); y += 39;}
+  for (const name of names) {text(name,480,y+10,30,700,ink,760,"center"); y += 44;}
+  y += 23;
+  box(86,y,788,84,20,panel);
+  if (categoryMark) ctx.drawImage(categoryMark,106,y+15,54,54);
+  text(translateCategory(language,category || "Other"),177,y+43,26,700,ink,662);
+  y += 107;
+  for (const [x,label,value] of [[86,t("dateTime"),dateTime],[493,t("accountName"),username]]) {
+    text(label,x,y+15,20,600,muted,370);
+    text(value,x,y+57,24,700,ink,370);
+  }
   y += 96;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = accent;
-  ctx.font = `900 76px ${FONT_STACK}`;
-  ctx.fillText(`₹${Number(transaction.amount || 0).toLocaleString("en-IN")}`, centerX, y);
-
-  // Amount in words
-  y += 40;
-  ctx.fillStyle = "#64748b";
-  ctx.font = `700 20px ${FONT_STACK}`;
-  ctx.fillText(t("amountInWordsLabel"), centerX, y);
-
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 26px ${FONT_STACK}`;
-  for (const line of wordsLines) {
-    y += 34;
-    ctx.fillText(line, centerX, y);
+  if (paymentInfo) {
+    box(86,y,788,70,17,panel);
+    if (paymentMark) ctx.drawImage(paymentMark,108,y+14,42,42);
+    text(paymentInfo.label,paymentMark ? 169 : 112,y+36,24,650,ink,690);
+    y += 86;
   }
-
-  // Optional Title
-  if (titleLines.length) {
-    y += 18;
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `900 32px ${FONT_STACK}`;
-    for (const line of titleLines) {
-      y += 40;
-      ctx.fillText(line, centerX, y);
-    }
+  if (notes.length) {
+    text(t("note"),87,y+30,20,600,muted,700);
+    y += 71;
+    for (const line of notes) {text(line,87,y,25,500,ink,765); y += 39;}
   }
+  text(t("manualEntryDisclaimer"),480,height-37,18,600,muted,858,"center");
+  return canvasToJpegBlob(canvas, .94);
+}
 
-  // Category Pill
-  y += 26;
-  ctx.font = `800 22px ${FONT_STACK}`;
-  const catPillW = Math.min(contentW, ctx.measureText(categoryText).width + 48);
-  const catPillX = centerX - catPillW / 2;
-  drawInnerTile(ctx, catPillX, y, catPillW, 48, 24, "rgba(255, 255, 255, 0.72)");
-  ctx.fillStyle = "#334155";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(categoryText, centerX, y + 25);
-
-  // Date & Account Tiles
-  y += 78;
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
-  ctx.beginPath();
-  ctx.moveTo(cardX + innerPad, y);
-  ctx.lineTo(cardX + cardW - innerPad, y);
-  ctx.stroke();
-
-  y += 24;
-  const tileGap = 18;
-  const tileW = (contentW - tileGap) / 2;
-  const tileH = 98;
-
-  // Left Tile: Date & Time
-  drawInnerTile(ctx, cardX + innerPad, y, tileW, tileH, 20);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = "#64748b";
-  ctx.font = `800 18px ${FONT_STACK}`;
-  ctx.fillText(t("dateTime"), cardX + innerPad + 22, y + 36);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 22px ${FONT_STACK}`;
-  ctx.fillText(dateTime, cardX + innerPad + 22, y + 72, tileW - 44);
-
-  // Right Tile: Account Name
-  const rightTileX = cardX + innerPad + tileW + tileGap;
-  drawInnerTile(ctx, rightTileX, y, tileW, tileH, 20);
-  ctx.fillStyle = "#64748b";
-  ctx.font = `800 18px ${FONT_STACK}`;
-  ctx.fillText(t("accountName"), rightTileX + 22, y + 36);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 22px ${FONT_STACK}`;
-  ctx.fillText(String(username || "User"), rightTileX + 22, y + 72, tileW - 44);
-
-  // Optional Remark Tile
-  if (remarkLines.length) {
-    y += tileH + 22;
-    drawInnerTile(ctx, cardX + innerPad, y, contentW, remarkBlockH, 20);
-    ctx.fillStyle = "#64748b";
-    ctx.font = `800 17px ${FONT_STACK}`;
-    ctx.fillText(t("note").toUpperCase(), cardX + innerPad + 24, y + 34);
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `700 24px ${FONT_STACK}`;
-    let ry = y + 68;
-    for (const line of remarkLines) {
-      ctx.fillText(line, cardX + innerPad + 24, ry);
-      ry += 32;
-    }
-  }
-
-  // Bottom micro-text disclaimer
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#64748b";
-  ctx.font = `700 18px ${FONT_STACK}`;
-  ctx.fillText(t("manualEntryDisclaimer"), centerX, pad + cardH + 34);
-
-  return canvasToJpegBlob(canvas, 0.94);
-};
-
-/**
- * Renders a Liquid Glass statement JPG directly to a JPEG Blob.
- */
 export const renderStatementBlob = async ({
   transactions = [],
   scope = "filtered",
@@ -692,21 +567,21 @@ export const deliverJpgBlob = async ({
     }, 5000);
   };
 
-  if (
-    action === "share" &&
-    typeof File === "function" &&
-    typeof navigator !== "undefined" &&
-    typeof navigator.share === "function" &&
-    typeof navigator.canShare === "function"
-  ) {
+  if (action === "share") {
+    if (
+      typeof File !== "function" ||
+      typeof navigator === "undefined" ||
+      typeof navigator.share !== "function" ||
+      typeof navigator.canShare !== "function"
+    ) return "unsupported";
     const file = new File([blob], fileName, { type: "image/jpeg" });
     try {
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: shareTitle });
-        return "shared";
-      }
+      if (!navigator.canShare({ files: [file] })) return "unsupported";
+      await navigator.share({ files: [file], title: shareTitle });
+      return "shared";
     } catch (err) {
       if (err && err.name === "AbortError") return "cancelled";
+      throw err;
     }
   }
 
