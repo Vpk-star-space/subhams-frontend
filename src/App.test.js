@@ -25,8 +25,10 @@ const mockDockBounds = (container) => {
   nav.getBoundingClientRect = () => ({ left: 0, top: 700, right: 390, bottom: 770, width: 390, height: 70 });
   Object.defineProperty(nav, "clientWidth", { configurable: true, value: 390 });
   Array.from(container.querySelectorAll("[data-mobile-dock-index]")).forEach((button, index) => {
-    const left = index * 78;
-    button.getBoundingClientRect = () => ({ left, top: 710, right: left + 78, bottom: 758, width: 78, height: 48 });
+    const left = [0,85,172,220,305][index];
+    button.getBoundingClientRect = () => index === 2 ?
+      {left,top:712,right:218,bottom:758,width:46,height:46} :
+      {left,top:710,right:left+85,bottom:758,width:85,height:48};
   });
   return Array.from(container.querySelectorAll("[data-mobile-dock-index]"));
 };
@@ -102,7 +104,7 @@ test("shows Home's recent count and paginates History in five-row steps", async 
 });
 
 test("keeps Auto visual effects and animation controls separate, with animations enabled by default", async () => {
-  const firstRender = render(<App />);
+  const { unmount } = render(<App />);
   await screen.findByRole("button", { name: "Open Settings" });
   fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
 
@@ -121,7 +123,7 @@ test("keeps Auto visual effects and animation controls separate, with animations
   expect(app).toHaveClass("no-anim");
   expect(animationToggle).toHaveAttribute("aria-pressed", "false");
   expect(localStorage.getItem("pmms_animations")).toBe("false");
-  firstRender.unmount();
+  unmount();
 
   render(<App />);
   await screen.findByRole("button", { name: "Open Settings" });
@@ -131,7 +133,7 @@ test("keeps Auto visual effects and animation controls separate, with animations
 });
 
 test("persists a manual appearance and restores it after remount", async () => {
-  const firstRender = render(<App />);
+  const { unmount } = render(<App />);
   await screen.findByRole("button", { name: "Open Settings" });
   fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
   const appearanceSelect = screen.getByLabelText("Appearance");
@@ -140,7 +142,7 @@ test("persists a manual appearance and restores it after remount", async () => {
   fireEvent.change(appearanceSelect, { target: { value: "midnight" } });
   await waitFor(() => expect(document.querySelector(".app-shell")).toHaveAttribute("data-appearance", "midnight"));
   expect(localStorage.getItem("pmms_appearance")).toBe("midnight");
-  firstRender.unmount();
+  unmount();
 
   render(<App />);
   await screen.findByRole("button", { name: "Open Settings" });
@@ -151,7 +153,7 @@ test("persists a manual appearance and restores it after remount", async () => {
 test("keeps the credited author and existing legal links in the footer", async () => {
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "Venkata Pavan Kumar Amarthaluri" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Subhams Networks" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Legal & Privacy" })).toHaveAttribute("href", "https://subhamsnetworks.in/legal");
   expect(screen.getByRole("link", { name: "Subhams Networks" })).toHaveAttribute("href", "https://subhamsnetworks.in/");
 });
@@ -315,4 +317,186 @@ test("maintenance switches languages without fetching account data", () => {
   fireEvent.click(screen.getByRole("button", {name:"తెలుగు"}));
   expect(screen.getByRole("heading")).toHaveTextContent("నవీకరణ");
   expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test("compares recent expenses with the previous seven days and ignores pending entries", async () => {
+  const original = global.fetch;
+  const row = (id, age, amount, type = "expense") => ({
+    ...transactions[0], _id: id, date: toISTDateKey(new Date(Date.now() - age * 86400000)), amount, type,
+  });
+  global.fetch = jest.fn(async (url, options) => url.endsWith("/transactions")
+    ? jsonResponse([row("a", 0, 80), row("b", 6, 20), row("c", 7, 125), row("d", 14, 200), row("e", 0, 400, "pending")])
+    : original(url, options));
+  render(<App />);
+  expect(await screen.findByText(/Last 7 days spent · ₹100/)).toBeInTheDocument();
+  expect(screen.getByText("₹25 less than the previous 7 days")).toBeInTheDocument();
+  expect(screen.getByText("Alerts are off on this device")).toBeInTheDocument();
+});
+
+test("explains manual entry once and remembers Thank you", async () => {
+  const { unmount } = render(<App />);
+  const welcome = await screen.findByRole("dialog", {name:/financial journey/i});
+  expect(welcome).toHaveTextContent("doesn’t connect to your bank accounts");
+  expect(within(welcome).getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(within(welcome).getByRole("button", {name:"Thank you"}));
+  expect(localStorage.getItem("pmms_welcome_v1")).toBe("1");
+  unmount();
+  render(<App />);
+  await screen.findByText("Showing 3 of 7");
+  expect(screen.queryByText(/financial journey/i)).toBeNull();
+});
+
+test("uses live History filters and keeps export controls collapsed", async () => {
+  localStorage.setItem("pmms_welcome_v1", "1");
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", {name:/View All \(7\)/}));
+  const statement = screen.getByRole("button", {name:"Statement"});
+  expect(statement).toHaveAttribute("aria-expanded","false");
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:"Entry 2"}});
+  expect(screen.getByText("Entry 2")).toBeInTheDocument();
+  expect(screen.queryByText("Entry 1")).toBeNull();
+  fireEvent.click(statement);
+  expect(screen.getByText("Filtered (1)")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Date & Category"}));
+  expect(screen.getByLabelText("Category")).toBeInTheDocument();
+  expect(statement).toHaveAttribute("aria-expanded","false");
+});
+
+test("Auto shows a dismissible Midnight tip with an Appearance shortcut", async () => {
+  localStorage.setItem("pmms_welcome_v1", "1");
+  localStorage.setItem("pmms_appearance", "auto");
+  jest.useFakeTimers();
+  try {
+    jest.setSystemTime(new Date(2026, 11, 13, 18, 1));
+    render(<App />);
+    await screen.findByText("Showing 3 of 7");
+    expect(screen.getByText(/Auto switches to Midnight at 6 PM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name:"Change in Settings" }));
+    expect(screen.getByLabelText("Appearance")).toHaveValue("auto");
+    expect(screen.queryByRole("button", { name:"Dismiss theme tip" })).toBeNull();
+    expect(localStorage.getItem("pmms_night_hint_v1")).toBe("1");
+  } finally { jest.useRealTimers(); }
+});
+
+test("desktop opens Add Entry on demand and stays open after saving", async () => {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+  localStorage.setItem("pmms_welcome_v1","1");
+  render(<App/>);
+  await screen.findByText("Showing 3 of 7");
+  expect(screen.queryByRole("spinbutton", { name:"Amount" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name:/^\+ Add Entry$/}));
+  const dialog = screen.getByRole("dialog", {name:"Quick Add Entry"});
+  const form = within(dialog);
+  fireEvent.change(form.getByRole("spinbutton", {name:"Amount"}), {target:{value:"99"}});
+  fireEvent.click(form.getByRole("button", {name:"Save Entry"}));
+  expect(await form.findByRole("status")).toHaveTextContent("Saved ₹99");
+  await waitFor(() => expect(form.getByRole("button",{name:"Close"})).toBeEnabled());
+  expect(form.getByRole("spinbutton", {name:"Amount"})).toHaveValue(null);
+  fireEvent.click(form.getByRole("button",{name:"Close"}));
+  expect(dialog).not.toBeInTheDocument();
+});
+
+test("explains email policy and device actions without a digest toggle", async () => {
+  localStorage.setItem("pmms_welcome_v1","1");
+  render(<App/>);
+  await screen.findByText("Showing 3 of 7");
+  fireEvent.click(screen.getByRole("button",{name:"Open Settings"}));
+  fireEvent.click(screen.getByRole("button",{name:"Alerts"}));
+  expect(screen.queryByText("Offline Email Reports")).toBeNull();
+  expect(screen.getByText(/delete used or expired code emails/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button",{name:/Devices.*Security/}).at(-1));
+  expect(screen.getByText(/3 emails in 15 minutes/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button",{name:"Refresh"})).toBeEnabled());
+});
+
+test.each([
+  ["PASSWORD_PAUSED",300],
+  ["OTP_LIMIT",726],
+])("displays the server cooldown for %s",async (code,retryAfter)=>{
+  localStorage.clear();
+  const baseFetch = global.fetch;
+  global.fetch = jest.fn(async url=>url.endsWith("/auth/login-otp") ? {
+    ok:false,status:429,headers:{get:()=>"application/json"},json:async()=>({code,retryAfter,error:"Please wait"})
+  } : baseFetch(url));
+  render(<App/>);
+  fireEvent.change(await screen.findByPlaceholderText("Username or Email"),{target:{value:"sample"}});
+  fireEvent.change(screen.getByPlaceholderText("Password"),{target:{value:"fixture"}});
+  fireEvent.click(screen.getByRole("button",{name:/^Continue/}));
+  if(code==="PASSWORD_PAUSED") {
+    expect(await screen.findByText("Take a short break")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("6-Digit Email OTP")).toBeNull();
+  } else {
+    expect(await screen.findByPlaceholderText("6-Digit Email OTP")).toBeEnabled();
+    expect(screen.getByRole("button",{name:/Resend/})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Verify & Sign In"})).toBeEnabled();
+  }
+});
+
+test("Google recovery returns to Google without asking for a reset code",async()=>{
+  localStorage.clear();
+  const base = global.fetch;
+  global.fetch=jest.fn(async url=>url.endsWith("/forgot-password")?jsonResponse({code:"GOOGLE_SIGN_IN"}):base(url));
+  render(<App/>);
+  fireEvent.click(await screen.findByText("Forgot Password?"));
+  fireEvent.change(screen.getByPlaceholderText("Registered Email Address"),{target:{value:"google@example.com"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send Reset Code"}));
+  expect(await screen.findByText(/registered with Google/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Use email and password instead"}));
+  expect(screen.getByPlaceholderText("Username or Email")).toBeEnabled();
+});
+
+test("dock previews the nearest destination across gaps and commits on release",async()=>{
+  const {container}=render(<App/>);
+  await screen.findByRole("button",{name:/View All/});
+  const [home,history]=mockDockBounds(container);
+  home.getBoundingClientRect=()=>({left:0,top:704,right:72,bottom:760,width:72,height:56});
+  history.getBoundingClientRect=()=>({left:90,top:704,right:144,bottom:760,width:54,height:56});
+  const point={pointerId:9,pointerType:"touch",button:0,clientY:732};
+  firePointerEvent(home,"pointerdown",{...point,clientX:32});
+  firePointerEvent(home,"pointermove",{...point,clientX:83});
+  expect(history).toHaveClass("dock-target");
+  expect(home).toHaveAttribute("aria-current","page");
+  firePointerEvent(home,"pointerup",{...point,clientX:83});
+  expect(history).toHaveAttribute("aria-current","page");
+  expect(history).not.toHaveClass("dock-target");
+});
+
+test("a cancelled drag restores the active highlight even when the page loses focus",async()=>{
+  const {container}=render(<App/>);
+  await screen.findByRole("button",{name:/View All/});
+  const [home,history]=mockDockBounds(container);
+  const point={pointerId:11,pointerType:"touch",button:0,clientY:733};
+  firePointerEvent(home,"pointerdown",{...point,clientX:40});
+  firePointerEvent(home,"pointermove",{...point,clientX:120});
+  expect(history).toHaveClass("dock-target");
+  fireEvent.blur(window);
+  expect(history).not.toHaveClass("dock-target");
+  expect(home).toHaveAttribute("aria-current","page");
+  expect(container.querySelector(".mobile-nav-lens").style.transform).toContain("translate3d(0px");
+});
+
+test("history shows one transaction date and one recorded time",async()=>{
+  const base=global.fetch;
+  global.fetch=jest.fn(async url=>url.endsWith("/transactions")?jsonResponse([{...transactions[0],created_at:"2026-12-13T18:45:00Z"}]):base(url));
+  render(<App/>);
+  expect(await screen.findByText(/12:15\s*am/i)).toBeInTheDocument();
+  expect(screen.getByText("15-01-2025")).toBeInTheDocument();
+  expect(screen.queryByText(/Added 14-12-2026/)).not.toBeInTheDocument();
+});
+
+test("first accepted login displays the matching email reference without resending",async()=>{
+  localStorage.clear();
+  const base=global.fetch;
+  const issue=jest.fn(async()=>({ok:true,status:200,headers:{get:()=>"application/json"},json:async()=>({maskedEmail:"de**@example.invalid",reference:"ABCDE",retryAfter:60})}));
+  global.fetch=jest.fn(async url=>url.endsWith("/auth/login-otp")?issue():base(url));
+  render(<App/>);
+  fireEvent.change(await screen.findByPlaceholderText("Username or Email"),{target:{value:"sample"}});
+  fireEvent.change(screen.getByPlaceholderText("Password"),{target:{value:"fixture"}});
+  fireEvent.click(screen.getByRole("button",{name:/^Continue/}));
+  expect(await screen.findByText(/Email reference · ABCDE/)).toBeInTheDocument();
+  const field=screen.getByPlaceholderText("6-Digit Email OTP");
+  fireEvent.paste(field,{clipboardData:{getData:()=>"1 2 3 4 5 6"}});
+  expect(field).toHaveValue("123456");
+  expect(screen.getByRole("button",{name:/Resend/})).toBeDisabled();
+  expect(issue).toHaveBeenCalledTimes(1);
 });

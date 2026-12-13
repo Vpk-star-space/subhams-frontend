@@ -1,4 +1,5 @@
 import { amountInWords, categoryEmoji, toISTDateKey, translate, translateCategory } from "./i18n";
+import { recordedTime } from "./transactionTime";
 import { getCategoryIcon } from "./categoryVisual";
 import { getPaymentMethodInfo, getStoredPaymentMethod } from "./paymentMethod";
 
@@ -19,7 +20,7 @@ const paymentMarkStyle = (paymentInfo) => {
 
 const paymentMarkHtml = (paymentInfo, size) => {
   if (paymentInfo?.icon) {
-    return `<img class="receipt-payment-icon" data-payment-provider="${escapeHtml(paymentInfo.id)}" src="${escapeHtml(paymentInfo.icon)}" alt="" style="display:inline-block;width:${size}px;height:${size}px;flex:0 0 ${size}px;object-fit:contain;border-radius:5px;vertical-align:middle;">`;
+    return `<img crossorigin="anonymous" class="receipt-payment-icon" data-payment-provider="${escapeHtml(paymentInfo.id)}" src="${escapeHtml(paymentInfo.icon)}" alt="" style="display:inline-block;width:${size}px;height:${size}px;flex:0 0 ${size}px;object-fit:contain;border-radius:5px;vertical-align:middle;">`;
   }
   return `<span style="display:inline-grid;place-items:center;width:${size}px;height:${size}px;flex:0 0 ${size}px;border-radius:50%;${paymentMarkStyle(paymentInfo)}font-size:9px;">${escapeHtml(paymentInfo?.mark || "")}</span>`;
 };
@@ -35,6 +36,7 @@ const categoryMarkHtml = (category, size) => {
 const waitForReceiptPaint = async (element) => {
   if (document.fonts?.ready) await document.fonts.ready;
   await Promise.all(Array.from(element.querySelectorAll("img"), async (image) => {
+    try {
     if (typeof image.decode === "function") {
       await image.decode();
     } else if (!image.complete) {
@@ -43,7 +45,8 @@ const waitForReceiptPaint = async (element) => {
         image.addEventListener("error", () => reject(new Error("Could not load a receipt image.")), { once: true });
       });
     }
-    if (image.naturalWidth === 0) throw new Error("Could not load a receipt image.");
+    if (!image.naturalWidth) image.remove();
+    } catch { image.remove(); }
   }));
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
@@ -62,7 +65,7 @@ const renderJpeg = async (element) => {
   await waitForReceiptPaint(element);
   const { default: html2canvas } = await import("html2canvas");
   return html2canvas(element, {
-    scale: 2,
+    scale: Math.min(2, 15000 / element.scrollHeight, Math.sqrt(14000000 / (element.scrollWidth * element.scrollHeight))),
     useCORS: true,
     allowTaint: false,
     backgroundColor: null,
@@ -78,7 +81,7 @@ export const createReceiptExporter = (context) => {
   const {
     allTransactions, transactions, exportScope, filterStartDate, filterEndDate, language,
     userProfile, trackPmFeature, setExportingFormat, showToast,
-    formatTransactionDate, formatDateTime, isDuplicateCategoryTitle, exportInFlightRef,
+    formatTransactionDate, isDuplicateCategoryTitle, exportInFlightRef,
     paymentMethodsById = {}, hideBalance = false,
   } = context;
   const exportLock = exportInFlightRef || { current: false };
@@ -98,8 +101,8 @@ export const createReceiptExporter = (context) => {
       <div style="display:flex;align-items:center;gap:11px;">
         <span style="display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#fde047,#d97706);border:2px solid #fef3c7;color:#fff;font-size:19px;font-weight:900;">₹</span>
         <div>
-        <div style="font-size:34px;font-weight:900;letter-spacing:-1.6px;"><span style="color:#f59e0b;">Sub</span><span style="color:#0f172a;">hams</span></div>
-        <div style="margin-top:-3px;color:#64748b;font-size:9px;font-weight:900;letter-spacing:2px;">PMMS</div>
+        <div style="font-size:34px;font-style:italic;font-weight:900;letter-spacing:-1.6px;color:#10224a">Subhams</div>
+        <div style="margin-top:-3px;color:#10224a;font-size:11px;font-weight:900;letter-spacing:1px;"><span style="display:inline-block;width:68px;border-bottom:3px solid #f59e0b;margin:0 8px 3px 16px"></span>PMMS</div>
         <div style="margin-top:5px;color:#334155;font-size:15px;font-weight:800;">${escapeHtml(subtitle)}</div>
         <div style="margin-top:8px;color:#64748b;font-size:12px;font-weight:700;">${escapeHtml(translate(language, "dateRange"))}: ${escapeHtml(dateRange)}</div>
         </div>
@@ -145,11 +148,12 @@ export const createReceiptExporter = (context) => {
       ? null
       : transaction.payment_method || transaction.paymentMethod || getStoredPaymentMethod(transaction, paymentMethodsById);
     const paymentInfo = paymentMethod ? getPaymentMethodInfo(paymentMethod, language) : null;
+    const clock = recordedTime(transaction);
     const remark = transaction.remark
       ? `<div style="margin-top:4px;color:#64748b;font-size:11px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;">${escapeHtml(translate(language, "note"))}: ${escapeHtml(transaction.remark)}</div>`
       : "";
     return `<tr style="background:${tint};">
-      <td style="padding:12px 10px;border-radius:14px 0 0 14px;color:#475569;font-size:12px;font-weight:700;white-space:nowrap;">${escapeHtml(formatTransactionDate(transaction.date))}</td>
+      <td style="padding:12px 10px;border-radius:14px 0 0 14px;color:#475569;font-size:12px;font-weight:700;white-space:nowrap;">${escapeHtml(formatTransactionDate(transaction.date))}${clock ? "<br/>"+escapeHtml(clock)+" IST" : ""}</td>
       <td style="padding:12px 10px;max-width:330px;">
         <div style="color:#0f172a;font-size:13px;font-weight:800;overflow-wrap:anywhere;">${duplicateTitle ? `${categoryMarkHtml(category, 14)} ${escapeHtml(translateCategory(language, category))}` : escapeHtml(title || translate(language, "other"))}</div>
         ${remark}
@@ -166,6 +170,8 @@ export const createReceiptExporter = (context) => {
     if (!beginExport("jpg")) return;
 
 
+    let reportDiv;
+    try {
     const rInc = sourceList.filter((t) => t.type === "income").reduce((a, b) => a + Number(b.amount), 0);
     const rExp = sourceList.filter((t) => t.type === "expense").reduce((a, b) => a + Number(b.amount), 0);
     const rPend = sourceList.filter((t) => t.type === "pending").reduce((a, b) => a + Number(b.amount), 0);
@@ -180,7 +186,7 @@ export const createReceiptExporter = (context) => {
       ? `${formatTransactionDate(rangeStart)}${rangeEnd && rangeEnd !== rangeStart ? ` — ${formatTransactionDate(rangeEnd)}` : ""}`
       : "—";
     const scopeLabel = translate(language, exportScope === "all" ? "allRecords" : "filteredRecords");
-    const reportDiv = document.createElement("div");
+    reportDiv = document.createElement("div");
     reportDiv.style.cssText =
       "position:absolute;left:-10000px;top:0;width:900px;padding:28px;background:#f8fafc;font-family:'Segoe UI','Noto Sans Telugu','Gautami',sans-serif;color:#0f172a;box-sizing:border-box;";
     reportDiv.innerHTML = `
@@ -200,11 +206,11 @@ export const createReceiptExporter = (context) => {
       <div style="padding-top:10px;color:#64748b;font-size:10.5px;text-align:center;">${escapeHtml(translate(language, "manualEntryDisclaimer"))}</div>`;
 
     document.body.appendChild(reportDiv);
-    try {
       const canvas = await renderJpeg(reportDiv);
       const blob = await canvasToJpegBlob(canvas, 0.94);
       const fileName = `Subhams_${exportScope === "all" ? "All_Records" : "Filtered"}_${toISTDateKey()}.jpg`;
       const { deliverJpgBlob } = await import("./canvasReceiptRenderer");
+      if (action === "preview") return {blob,fileName,shareTitle:"Subhams Statement"};
       const result = await deliverJpgBlob({ blob, fileName, action, shareTitle: "Subhams Statement" });
       if (["shared", "downloaded"].includes(result)) trackPmFeature?.("jpg_report_downloaded");
       if (result === "shared") showToast(translate(language, "statementShared"), "success");
@@ -214,7 +220,7 @@ export const createReceiptExporter = (context) => {
       console.error("Could not generate statement JPG.", error);
       showToast("Could not generate JPG image.", "error");
     } finally {
-      document.body.removeChild(reportDiv);
+      reportDiv?.remove();
       endExport();
     }
   };
@@ -226,12 +232,10 @@ export const createReceiptExporter = (context) => {
       const { renderSingleReceiptBlob, deliverJpgBlob } = await import("./canvasReceiptRenderer");
       const category = t.category || "Other";
       const method = t.type !== "pending" && (t.payment_method || t.paymentMethod || getStoredPaymentMethod(t, paymentMethodsById));
-      const stamp = [t.updated_at, t.updatedAt, t.created_at, t.createdAt].find(value =>
-        value && (!t.date || toISTDateKey(value) === toISTDateKey(t.date)));
       const blob = await renderSingleReceiptBlob({
         transaction: t, username: userProfile.username || "User", language, hideBalance, theme: context.theme,
         paymentInfo: method ? getPaymentMethodInfo(method, language) : null,
-        dateTime: stamp ? formatDateTime(stamp, language) : formatTransactionDate(t.date),
+        dateTime: formatTransactionDate(t.date), recordedClock: recordedTime(t),
         categoryIcon: getCategoryIcon(category) || getCategoryIcon("Other"),
         duplicateTitle: isDuplicateCategoryTitle(t.title, category, language)
       });

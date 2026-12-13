@@ -8,11 +8,10 @@ Set local configuration in an uncommitted `.env.local` file:
 
 ```env
 REACT_APP_BACKEND_URL=http://localhost:5000/api
-REACT_APP_ADMIN_EMAIL=admin@example.com
 REACT_APP_VAPID_PUBLIC_KEY=your-public-vapid-key
 ```
 
-Use the backend API base URL for the environment being run. The app defaults to the local API on `localhost` and the hosted API elsewhere when this value is omitted. Replace the administrator email and VAPID example with the appropriate values; Create React App reads `REACT_APP_*` variables at build time.
+Use the backend API base URL for the environment being run. The app defaults to the local API on `localhost` and the hosted API elsewhere when this value is omitted. Set ADMIN_EMAIL only on the backend. Use the public VAPID key here. Create React App reads `REACT_APP_*` variables at build time.
 
 ## Available Scripts
 

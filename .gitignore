@@ -23,3 +23,14 @@ yarn-debug.log*
 yarn-error.log*
 .env
 .node_modules
+# Local configuration and generated output
+.env*
+node_modules/
+*.pem
+*.key
+*.p12
+*.log
+*.zip
+coverage/
+qa-evidence/
+performance-review/

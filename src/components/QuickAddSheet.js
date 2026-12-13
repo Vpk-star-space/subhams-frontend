@@ -50,6 +50,7 @@ export function QuickAddForm({
   onSelectRepeat,
   onSubmit,
   onCancel,
+  desktop = false,
   amountInputId,
   blockSubmitOnSuccess = false,
 }) {
@@ -134,6 +135,7 @@ export function QuickAddForm({
         </section>
       )}
 
+      <div className="entry-column entry-primary">
       <section className="entry-step">
         <div className="entry-step-heading"><span>1</span><strong>{t("chooseTypeFirst")}</strong></div>
         <div className="entry-type-options">
@@ -164,6 +166,7 @@ export function QuickAddForm({
         <div className="amount-entry">
           <span>₹</span>
           <input
+            autoFocus={desktop}
             id={amountInputId}
             type="number"
             inputMode="decimal"
@@ -219,6 +222,8 @@ export function QuickAddForm({
         </label>
       )}
 
+      </div>
+      <div className="entry-column entry-secondary">
       <section className="entry-step">
         <div className="entry-step-heading"><span>3</span><strong>{t("tapCategory")}</strong></div>
         <div className="category-tiles">
@@ -287,10 +292,11 @@ export function QuickAddForm({
         </section>
       )}
 
-      <button type="button" className="quick-details-toggle" onClick={() => setShowDetails((visible) => !visible)} aria-expanded={showDetails}>
+      </div>
+      {!desktop && <button type="button" className="quick-details-toggle" onClick={() => setShowDetails((visible) => !visible)} aria-expanded={showDetails}>
         {showDetails ? "−" : "+"} {t("addNoteDate")}
-      </button>
-      {showDetails && (
+      </button>}
+      {(desktop || showDetails) && (
         <div className="quick-details">
           <label>
             <span><CalendarDays size={14} /> {t("date")}</span>
@@ -363,12 +369,12 @@ export default function QuickAddSheet({ open, onClose, busy = false, formVersion
   }, [open]);
   if (!open) return null;
   return (
-    <div ref={sheet} className="quick-sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+    <div ref={sheet} className="quick-sheet-backdrop">
       <section className="quick-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-sheet-title">
         <div className="quick-sheet-handle" />
         <header className="quick-sheet-header">
           <h2 id="quick-sheet-title">{translate(formProps.language, "quickAddEntry")}</h2>
-          <button type="button" disabled={busy} onClick={onClose} aria-label={translate(formProps.language, "close")}><X size={20} /></button>
+          <button type="button" disabled={busy} onClick={onClose} aria-label={translate(formProps.language, "close")}><span className="entry-back">{formProps.language === "te" ? "వెనక్కి" : "Back"}</span><X size={20} /></button>
         </header>
         <QuickAddForm key={formVersion} {...formProps} busy={busy} blockSubmitOnSuccess />
       </section>

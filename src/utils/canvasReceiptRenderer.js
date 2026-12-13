@@ -189,6 +189,7 @@ const canvasToJpegBlob = (canvas, quality = 0.93) =>
 async function decodeMark(src) {
   if (!src) return null;
   const img = new Image();
+  img.crossOrigin = "anonymous";
   img.src = src;
   if (img.decode) await img.decode();
   else if (!img.complete) await new Promise((resolve, reject) => {
@@ -200,10 +201,10 @@ async function decodeMark(src) {
 }
 
 export async function renderSingleReceiptBlob({
-  transaction, username, language, theme, hideBalance, dateTime, categoryIcon, paymentInfo, duplicateTitle
+  transaction, username, language, theme, hideBalance, dateTime, recordedClock, categoryIcon, paymentInfo, duplicateTitle
 }) {
   const [categoryMark, paymentMark] = await Promise.all([
-    decodeMark(categoryIcon), decodeMark(paymentInfo?.icon), document.fonts?.ready
+    decodeMark(categoryIcon).catch(() => null), decodeMark(paymentInfo?.icon).catch(() => null), document.fonts?.ready
   ]);
   const t = key => translate(language, key);
   const {type, category, title, remark, amount} = transaction;
@@ -223,7 +224,10 @@ export async function renderSingleReceiptBlob({
   const words = lines(hideBalance ? t("balanceHidden") : amountInWords(amount, language), "600 26px");
   const names = lines(duplicateTitle ? "" : title, "700 30px");
   const notes = lines(remark, "500 25px");
-  const height = 646 + words.length * 39 + names.length * 44 + (paymentInfo ? 86 : 0) + (notes.length ? 83 + notes.length * 39 : 0);
+  ctx.font = "700 27px " + FONT_STACK;
+  const account = wrapLines(ctx,username || "User",476,Infinity);
+  const height = 720 + (recordedClock ? 80 : 0) + words.length*39 + names.length*44 + account.length*40 +
+    (paymentInfo ? 80 : 0) + (notes.length ? 86 + notes.length*39 : 0);
   canvas.height = height;
   function box(x,y,w,h,r,color) {
     roundedRectPath(ctx,x,y,w,h,r);
@@ -245,35 +249,50 @@ export async function renderSingleReceiptBlob({
   ctx.fillRect(0,0,960,height);
   box(38,38,884,height-112,38,dark ? "#5276a5" : "#ffffff");
   box(40,40,880,height-116,36,dark ? "#0c1931" : "#fbfdff");
-  text("Subhams",85,103,43,800,dark ? ink : "#dc580d",270);
-  text("P M M S",88,145,18,700,muted,175);
-  box(638,80,234,60,30,accent);
-  text(t(status),755,111,24,700,"#fff",200,"center");
-  box(86,181,788,2,1,dark ? "#304467" : "#d5e3f5");
-  text(hideBalance ? "₹••••" : "₹" + Number(amount).toLocaleString("en-IN"),480,263,84,800,ink,772,"center");
-  let y = 342;
-  for (const word of words) {text(word,480,y,26,600,muted,760,"center"); y += 39;}
-  for (const name of names) {text(name,480,y+10,30,700,ink,760,"center"); y += 44;}
-  y += 23;
-  box(86,y,788,84,20,panel);
-  if (categoryMark) ctx.drawImage(categoryMark,106,y+15,54,54);
-  text(translateCategory(language,category || "Other"),177,y+43,26,700,ink,662);
-  y += 107;
-  for (const [x,label,value] of [[86,t("dateTime"),dateTime],[493,t("accountName"),username]]) {
-    text(label,x,y+15,20,600,muted,370);
-    text(value,x,y+57,24,700,ink,370);
+  // Match the italic app wordmark and gold wave without loading remote artwork.
+  ctx.font = "italic 800 51px " + FONT_STACK;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = ink;
+  ctx.fillText("Subhams",84,121,240);
+  ctx.beginPath();
+  ctx.moveTo(111,145);
+  ctx.quadraticCurveTo(136,156,166,145);
+  ctx.quadraticCurveTo(197,135,211,143);
+  ctx.lineWidth=4;
+  ctx.strokeStyle="#f8a02c";
+  ctx.stroke();
+  text("PMMS",223,146,21,750,ink,84);
+  box(627,85,247,62,31,accent);
+  text(t(status),750,116,25,750,"white",208,"center");
+  box(86,185,788,2,1,dark ? "#304467" : "#d5e3f5");
+  text(hideBalance ? "₹••••" : "₹" + Number(amount).toLocaleString("en-IN"),480,260,80,800,ink,764,"center");
+  let y=334;
+  for (const word of words) {text(word,480,y,26,600,muted,768,"center");y+=39;}
+  for (const name of names) {text(name,480,y+8,30,700,ink,768,"center");y+=44;}
+  y+=30;
+  const rowHeight = 202 + (recordedClock ? 80 : 0) + account.length*40 + (paymentInfo ? 80 : 0);
+  box(80,y,800,rowHeight+30,23,panel);
+  y+=54;
+  function row(label,value,icon) {
+    text(label,108,y,23,550,muted,258);
+    ctx.font = "700 26px " + FONT_STACK;
+    const width = Math.min(ctx.measureText(value).width,426);
+    if (icon) ctx.drawImage(icon,798-width,y-19,38,38);
+    text(value,850,y,26,700,ink,426,"right");
+    y+=80;
   }
-  y += 96;
-  if (paymentInfo) {
-    box(86,y,788,70,17,panel);
-    if (paymentMark) ctx.drawImage(paymentMark,108,y+14,42,42);
-    text(paymentInfo.label,paymentMark ? 169 : 112,y+36,24,650,ink,690);
-    y += 86;
-  }
-  if (notes.length) {
-    text(t("note"),87,y+30,20,600,muted,700);
-    y += 71;
-    for (const line of notes) {text(line,87,y,25,500,ink,765); y += 39;}
+  row(t("date"),dateTime);
+  if (recordedClock) row(language==="te"?"నమోదు సమయం":"Time recorded",recordedClock+" IST");
+  row(language==="te"?"వర్గం":"Category",translateCategory(language,category || "Other"),categoryMark);
+  if (paymentInfo) row(language==="te"?"చెల్లింపు విధానం":"Payment method",paymentInfo.label,paymentMark);
+  text(t("accountName"),108,y,23,550,muted,258);
+  for(const line of account) {text(line,850,y,27,700,ink,476,"right");y+=40;}
+  if(notes.length){
+    y+=40;
+    text(t("note"),87,y,23,650,muted,700);
+    y+=46;
+    for(const line of notes){text(line,87,y,25,500,ink,765);y+=39;}
   }
   text(t("manualEntryDisclaimer"),480,height-37,18,600,muted,858,"center");
   return canvasToJpegBlob(canvas, .94);
@@ -581,7 +600,7 @@ export const deliverJpgBlob = async ({
       return "shared";
     } catch (err) {
       if (err && err.name === "AbortError") return "cancelled";
-      throw err;
+      return "unsupported";
     }
   }
 

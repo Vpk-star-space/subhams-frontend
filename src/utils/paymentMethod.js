@@ -1,9 +1,11 @@
 import { toISTDateKey, translate } from "./i18n";
-import gpayIcon from "../assets/upi/gpay.png";
-import phonepeIcon from "../assets/upi/phonepe.png";
-import paytmIcon from "../assets/upi/paytm.png";
-import bhimIcon from "../assets/upi/bhim.png";
-import supermoneyIcon from "../assets/upi/other-upi.png";
+import { API } from "../config/api";
+
+const gpayIcon = API + "/upi/gpay.png";
+const phonepeIcon = API + "/upi/phonepe.png";
+const paytmIcon = API + "/upi/paytm.png";
+const bhimIcon = API + "/upi/bhim.png";
+const supermoneyIcon = API + "/upi/other-upi.png";
 
 export const PAYMENT_METHOD_STORAGE_KEY = "pmms_payment_methods";
 
@@ -46,7 +48,10 @@ export const getTransactionPaymentKeys = (transaction) => {
 export const getTransactionPaymentKey = (transaction) => getTransactionPaymentKeys(transaction)[0];
 
 export const getStoredPaymentMethod = (transaction, storedMethods = {}) =>
-  getTransactionPaymentKeys(transaction).map((key) => storedMethods[key]).find(Boolean);
+  // A text match alone can belong to another account on a shared device.
+  transaction?._id || transaction?.id
+    ? storedMethods[getTransactionPaymentKey(transaction)]
+    : getTransactionPaymentKeys(transaction).map((key) => storedMethods[key]).find(Boolean);
 
 export const readStoredPaymentMethods = (storage) => {
   try {

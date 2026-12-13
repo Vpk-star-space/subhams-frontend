@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useAdaptiveMotion } from "./utils/useAdaptiveMotion";
-import { GoogleLogin } from "@react-oauth/google";
+import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
 import {
   Fingerprint, Calculator, Lock, Mail, ExternalLink, Code, User,
   Bell, BellOff, BellRing, Check, X, Share2, Power,
@@ -8,19 +8,22 @@ import {
   Settings, Search, Trash2, Edit2, LogOut, RefreshCw,
   AlertTriangle, ChevronDown, ChevronUp, ArrowRight, Eye, EyeOff,
   Key, Ban, Image as ImageIcon, MessageSquare, Mic, Star, MoreVertical,
-  Copy, Send
+  Copy, Send, SlidersHorizontal, Leaf, Snowflake, Info
 } from "lucide-react";
 
+import { Welcome, NightHint, recalled } from "./components/FirstVisit";
 import AdminCommandCenter from "./components/AdminCommandCenter";
-import CurrencyVault from "./components/CurrencyVault";
-import FeatureGuide from "./components/FeatureGuide";
-import QuickAddSheet, { QuickAddForm } from "./components/QuickAddSheet";
+import ActivityCalendar from "./components/ActivityCalendar";
+import OtpField, { LoginIdentifier } from "./components/OtpField";
+import { recordedAt, recordedTime } from "./utils/transactionTime";
+import FeatureGuide, { VideoStories } from "./components/FeatureGuide";
+import QuickAddSheet from "./components/QuickAddSheet";
 import VoiceAssistantModal from "./components/VoiceAssistantModal";
 import "./App.css";
 import "./Workspace.css";
 import BalanceHero from "./components/BalanceHero";
 import ReceiptPreview from "./components/ReceiptPreview";
-import { ADMIN_EMAIL, API, PUBLIC_VAPID_KEY } from "./config/api";
+import { API, PUBLIC_VAPID_KEY } from "./config/api";
 import { categoryEmoji, toISTDateKey, translate, translateCategory } from "./utils/i18n";
 import { getCategoryIcon } from "./utils/categoryVisual";
 import { createReceiptExporter } from "./utils/receiptExport";
@@ -36,7 +39,6 @@ import {
   normalizePaymentMethod,
   removeStoredPaymentMethod,
   readStoredPaymentMethods,
-  saveStoredPaymentMethod,
 } from "./utils/paymentMethod";
 import {
   readPerformancePreference,
@@ -90,7 +92,7 @@ const smStyles = {
 // 🪙 OVERLAY SCREENS
 // =====================================================================
 const GiantSpinningCoin = ({ frontTitle1, frontTitle2, frontSubtitle, backIcon, backSubtitle, iconColor = "#fffbeb" }) => (
-  <div className="loader-coin-wrapper" style={{ marginBottom: "22px", marginTop: "6px" }}>
+  <div className="loader-coin-wrapper" data-loading={frontSubtitle === "LOADING"} style={{ marginBottom: "22px", marginTop: "6px" }}>
     <div className="loader-coin-inner">
       <div className="loader-coin-front">
         <svg viewBox="0 0 180 180" style={{ width: "100%", height: "100%", position: "absolute", top: 0, left: 0 }}>
@@ -211,6 +213,13 @@ const formatDate = (dateString) => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
 };
 
+function SettingHelp({summary,children}) {
+  return <details className="setting-help">
+    <summary><span>{summary}</span><Info aria-hidden="true" size={18}/></summary>
+    <div>{children}</div>
+  </details>;
+}
+
 const formatTransactionDate = (value) => formatDate(value);
 
 const formatDateTime = (dateObj, language = "en") => {
@@ -252,7 +261,6 @@ const DEFAULT_PROFILE = {
   auth_provider: "email",
   preferred_language: "en",
   silent_mode: false,
-  email_digest_enabled: true,
 };
 
 const SECURITY_ACTION_LABELS = {
@@ -280,6 +288,8 @@ function App() {
   const [settingsTab, setSettingsTab] = useState("profile");
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [googleOpen,setGoogleOpen] = useState(false);
+  const [coolInfo,setCoolInfo] = useState(false);
   const [showLoginGuide, setShowLoginGuide] = useState(false);
   const [desktopForm, setDesktopForm] = useState(() => window.innerWidth > 768);
   useEffect(() => {
@@ -299,7 +309,6 @@ function App() {
   const [appearanceMode, setAppearanceMode] = useState(readAppearancePreference);
   const [appearanceTime, setAppearanceTime] = useState(() => new Date());
   const [preview, setPreview] = useState(null);
-  const [vaultOpen, setVaultOpen] = useState(false);
 
   const [isWakingServer, setIsWakingServer] = useState(false);
   const [bootAttempt, setBootAttempt] = useState(1);
@@ -314,7 +323,6 @@ function App() {
   const shareLinkInputRef = useRef(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
-  const quickAddSuccessTimerRef = useRef(null);
 
   const positionDockLens = useCallback((index, animate = true) => {
     const nav = mobileNavRef.current;
@@ -323,26 +331,18 @@ function App() {
     if (!nav || !lens || !button) return;
     const navRect = nav.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
-    lens.style.transition = animate ? "" : "none";
+    lens.style.transition = animate && !nav.closest(".no-anim") ? "" : "none";
     lens.style.width = `${buttonRect.width}px`;
     lens.style.height = `${buttonRect.height}px`;
     lens.style.transform = `translate3d(${buttonRect.left - navRect.left - nav.clientLeft}px, ${buttonRect.top - navRect.top - nav.clientTop}px, 0)`;
   }, []);
 
   const openQuickAddSheet = useCallback(() => {
-    if (quickAddSuccessTimerRef.current) {
-      window.clearTimeout(quickAddSuccessTimerRef.current);
-      quickAddSuccessTimerRef.current = null;
-    }
     setTxSuccessMsg("");
     setTxErrorMsg("");
     setShowQuickAddSheet(true);
   }, []);
   const closeQuickAddSheet = useCallback(() => {
-    if (quickAddSuccessTimerRef.current) {
-      window.clearTimeout(quickAddSuccessTimerRef.current);
-      quickAddSuccessTimerRef.current = null;
-    }
     setTxSuccessMsg("");
     setShowQuickAddSheet(false);
   }, []);
@@ -370,107 +370,90 @@ function App() {
     else setActiveTab(MOBILE_DOCK_TABS[index]);
   };
 
-  const handleDockPointerDown = (event) => {
-    if (dockGestureRef.current || (event.pointerType === "mouse" && event.button !== 0)) return;
-    const button = event.target?.closest?.("[data-mobile-dock-index]");
-    if (!button || !mobileNavRef.current?.contains(button)) return;
-    const index = Number(button.dataset.mobileDockIndex);
-    if (!Number.isInteger(index)) return;
+  function dockTarget(gesture, event) {
+    const {bounds, centers, addRect} = gesture;
+    if (event.clientX >= addRect.left && event.clientX <= addRect.right &&
+        event.clientY >= addRect.top && event.clientY <= addRect.bottom) return 2;
+    const {clientX:x, clientY:y} = event;
+    if (x < bounds.left || x > bounds.right || y < bounds.top-14 || y > bounds.bottom+10) return -1;
+    return centers.reduce((closest,center,i) =>
+      i !== 2 && Math.abs(x-center) < Math.abs(x-centers[closest]) ? i : closest, 0);
+  }
 
-    const pointerId = event.pointerId ?? 0;
-    const nav = mobileNavRef.current;
+  const handleDockPointerDown = event => {
+    if (dockGestureRef.current || event.isPrimary === false || event.button !== 0) return;
+
+    const nav = event.currentTarget;
     const bounds = nav.getBoundingClientRect();
-    const rect = button.getBoundingClientRect();
-    dockGestureRef.current = {
-      origin: bounds.left + nav.clientLeft, width: rect.width, limit: nav.clientWidth - rect.width,
-      top: rect.top - bounds.top - nav.clientTop,
-      pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startIndex: index,
-      dragging: false,
-      cancelled: false,
-    };
-    if (typeof button.setPointerCapture === "function") button.setPointerCapture(pointerId);
+    const buttons = mobileNavButtonsRef.current;
+    const rects = buttons.map(button=>button.getBoundingClientRect());
+    const gesture = {bounds, addRect:rects[2], centers:rects.map(rect=>rect.left+rect.width/2),
+      pointerId:event.pointerId ?? 0, startX:event.clientX, startY:event.clientY,
+      origin:bounds.left+nav.clientLeft, width:rects[0].width,
+      top:rects[0].top-bounds.top-nav.clientTop, height:rects[0].height};
+    gesture.startIndex = event.target.closest(".mobile-nav-add") ? 2 : dockTarget(gesture,event);
+    if (gesture.startIndex < 0) return;
+    dockGestureRef.current = gesture;
+    nav.setPointerCapture?.(gesture.pointerId);
   };
 
-  const handleDockPointerMove = (event) => {
+  function trackDock(gesture,event) {
+    const dx = Math.abs(event.clientX-gesture.startX);
+    const dy = Math.abs(event.clientY-gesture.startY);
+    if (!gesture.dragging && Math.max(dx,dy)>=8) {
+      if (dy>=dx) gesture.cancelled=true;
+      else gesture.dragging=true;
+    }
+    if (gesture.cancelled) return -1;
+    return gesture.dragging ? dockTarget(gesture,event) : gesture.startIndex;
+  }
+
+  const handleDockPointerMove = event => {
     const gesture = dockGestureRef.current;
     if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
-    const deltaX = event.clientX - gesture.startX;
-    const deltaY = event.clientY - gesture.startY;
-
-    if (!gesture.dragging && !gesture.cancelled) {
-      if (Math.abs(deltaY) >= 10 && Math.abs(deltaY) > Math.abs(deltaX)) {
-        gesture.cancelled = true;
-        return;
-      }
-      if (Math.abs(deltaX) >= 10 && Math.abs(deltaX) > Math.abs(deltaY)) gesture.dragging = true;
-    }
-
-    if (gesture.dragging) {
-      event.preventDefault();
-      const left = Math.max(0, Math.min(gesture.limit, event.clientX - gesture.origin - gesture.width / 2));
-      const lens = mobileNavLensRef.current;
-      lens.style.transition = "none";
-      lens.style.transform = `translate3d(${left}px, ${gesture.top}px, 0)`;
-    }
-  };
-
-  const handleDockPointerUp = (event) => {
-    const gesture = dockGestureRef.current;
-    if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
-    dockGestureRef.current = null;
-    const releaseDeltaX = event.clientX - gesture.startX;
-    const releaseDeltaY = event.clientY - gesture.startY;
-    if (!gesture.dragging && !gesture.cancelled) {
-      if (Math.abs(releaseDeltaY) >= 10 && Math.abs(releaseDeltaY) > Math.abs(releaseDeltaX)) {
-        gesture.cancelled = true;
-      } else if (Math.abs(releaseDeltaX) >= 10 && Math.abs(releaseDeltaX) > Math.abs(releaseDeltaY)) {
-        gesture.dragging = true;
-      }
-    }
-
-
+    const target = trackDock(gesture,event);
+    if (!gesture.dragging || gesture.cancelled) return;
     event.preventDefault();
-    suppressDockClickRef.current = true;
-    const destinationIndex = gesture.cancelled
-      ? -1
-      : mobileNavButtonsRef.current.findIndex((button) => {
-        if (!button) return false;
-        const rect = button.getBoundingClientRect();
-        return event.clientX >= rect.left && event.clientX <= rect.right &&
-          event.clientY >= rect.top && event.clientY <= rect.bottom;
-      });
-
-    const destinationTab = MOBILE_DOCK_TABS[destinationIndex];
-    if (destinationTab) {
-      setActiveTab(destinationTab);
-      positionDockLens(destinationIndex);
-    } else if (destinationIndex === 2) {
-      openQuickAddSheet();
-      positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
-    } else {
-      positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
+    const nav = event.currentTarget;
+    const lens = mobileNavLensRef.current;
+    const {centers,origin,width,top,height} = gesture;
+    const x = Math.max(centers[0],Math.min(centers[centers.length-1],event.clientX));
+    const shift = Math.min(1, Math.abs(x-(gesture.lastX ?? gesture.startX))/40);
+    gesture.lastX=x;
+    if (gesture.target !== target) {
+      gesture.target = target;
+      nav.dataset.dragging = "true";
+      mobileNavButtonsRef.current.forEach((button,i)=>button.classList.toggle("dock-target",i===target));
     }
+    lens.style.transition = "none";
+    lens.style.width = width+"px";
+    lens.style.height = height+"px";
+    const smooth = !nav.closest(".no-anim") && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    lens.style.transform = "translate3d("+(x-origin-width/2)+"px,"+top+"px,0)" +
+      (smooth ? " scale("+(1.06+shift*.14)+",1.06)" : "");
+    lens.style.opacity = target === 2 ? "0" : target < 0 ? "0.32" : "1";
   };
 
-  const cancelDockPointer = (event) => {
+  const restoreDock = useCallback((index,animate=true)=>{
+    const nav=mobileNavRef.current;
+    if(!nav) return;
+    dockGestureRef.current=null;
+    delete nav.dataset.dragging;
+    mobileNavLensRef.current.style.opacity="";
+    mobileNavButtonsRef.current.forEach(button=>button?.classList.remove("dock-target"));
+    positionDockLens(index,animate);
+  },[positionDockLens]);
+
+  function finishDock(event,cancel) {
     const gesture = dockGestureRef.current;
     if (!gesture || gesture.pointerId !== (event.pointerId ?? 0)) return;
-    dockGestureRef.current = null;
     suppressDockClickRef.current = true;
-    positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
-  };
-
-  useEffect(() => {
-    const syncLens = () => positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
-    syncLens();
-    window.addEventListener("resize", syncLens);
-    return () => {
-      window.removeEventListener("resize", syncLens);
-    };
-  }, [activeTab, positionDockLens]);
+    const target = cancel ? -1 : trackDock(gesture,event);
+    if (target >= 0) handleDockClick(event,target);
+    restoreDock(MOBILE_DOCK_TABS[target] ? target : MOBILE_DOCK_TABS.indexOf(activeTab));
+  }
+  const handleDockPointerUp = event => finishDock(event,false);
+  const cancelDockPointer = event => finishDock(event,true);
 
   // User Satisfaction (CSAT) State
   const [feedbackRating, setFeedbackRating] = useState(0);
@@ -487,7 +470,6 @@ function App() {
   const closeVoiceAssistant = useCallback(() => setShowVoiceAssistant(false), []);
   useEffect(() => () => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    if (quickAddSuccessTimerRef.current) clearTimeout(quickAddSuccessTimerRef.current);
   }, []);
 
   const togglePrivacyMode = () => {
@@ -523,11 +505,14 @@ function App() {
       try {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
-        if (sub) await sub.unsubscribe();
+        if (sub) {
+          const result = await authFetch("/notifications/subscribe", {
+            method: "DELETE", body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          if (!result.ok) throw new Error("Could not remove subscription");
+          await sub.unsubscribe();
+        }
         setPushEnabled(false);
-        const updated = { ...userProfile, silent_mode: false };
-        setUserProfile(updated);
-        localStorage.setItem("pmms_user", JSON.stringify(updated));
         showToast("🔕 Smart notifications turned off.", "info");
       } catch {
         showToast(DEVICE_ERROR_MSG, "error");
@@ -588,6 +573,7 @@ function App() {
   useEffect(() => { guestLanguageRef.current = guestLanguage; }, [guestLanguage]);
 
   const loginWarmupAttemptedRef = useRef(false);
+  const sessionVersion = useRef(0);
   const tokenRef = useRef(token);
   const refreshTokenRef = useRef(refreshToken);
   useEffect(() => { tokenRef.current = token; }, [token]);
@@ -680,6 +666,7 @@ function App() {
 
   const [editName, setEditName] = useState("");
   const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushStatus, setPushStatus] = useState("checking");
   const [isProcessingPush, setIsProcessingPush] = useState(false);
   const checkStandaloneInstalled = () =>
     typeof window !== "undefined" &&
@@ -688,9 +675,11 @@ function App() {
       document.referrer.includes("android-app://"));
 
   const [quickLaunch, setQuickLaunch] = useState(() => localStorage.getItem("pmms_quick_launch") === "1");
+  const [welcome, setWelcome] = useState(() => !recalled("pmms_welcome_v1"));
+  const [nightHint, setNightHint] = useState(() => !recalled("pmms_night_hint_v1"));
   const launchHandled = useRef(false);
   useEffect(() => {
-    if (launchHandled.current || !token || isAppLoading || isAppLocked || serverOffline || isMaintenanceMode) return;
+    if (welcome || launchHandled.current || !token || isAppLoading || isAppLocked || serverOffline || isMaintenanceMode) return;
     launchHandled.current = true;
     const url = new URL(window.location.href);
     const shortcut = url.searchParams.get("quick-add") === "1";
@@ -699,7 +688,7 @@ function App() {
       window.history.replaceState(window.history.state, "", url);
     }
     if (shortcut || (quickLaunch && window.innerWidth <= 768)) openQuickAddSheet();
-  }, [token, isAppLoading, isAppLocked, serverOffline, quickLaunch, openQuickAddSheet]);
+  }, [welcome, token, isAppLoading, isAppLocked, serverOffline, quickLaunch, openQuickAddSheet]);
 
   const [isAppInstalled, setIsAppInstalled] = useState(checkStandaloneInstalled);
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
@@ -773,10 +762,12 @@ function App() {
   const [newPassword, setNewPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [loginOtp, setLoginOtp] = useState("");
+  const [loginReference,setLoginReference] = useState("");
   const [loginOtpSent, setLoginOtpSent] = useState(false);
   const [loginOtpBusy, setLoginOtpBusy] = useState(false);
   const [loginOtpCooldown, setLoginOtpCooldown] = useState(0);
 
+  const [addedToday,setAddedToday] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [blockedDevices, setBlockedDevices] = useState([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -786,7 +777,6 @@ function App() {
   const [securityBusy, setSecurityBusy] = useState(false);
   const [securityCooldown, setSecurityCooldown] = useState(0);
 
-  const [transactions, setTransactions] = useState([]);
   const [allTransactions, setAllTransactions] = useState([]);
   // The API can return creation order even after a pending entry is settled.
   const [activityTimes, setActivityTimes] = useState({});
@@ -835,12 +825,58 @@ function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
+  const transactions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q && filterType === "All" && filterCategory === "All" && !filterStartDate && !filterEndDate) return allTransactions;
+    return allTransactions.filter(tx => {
+      if (filterType !== "All" && tx.type !== filterType) return false;
+      if (filterCategory !== "All" && tx.category !== filterCategory) return false;
+      if (filterStartDate || filterEndDate) {
+        const day = toISTDateKey(tx.date);
+        if (!day || (filterStartDate && day < filterStartDate) || (filterEndDate && day > filterEndDate)) return false;
+      }
+      return !q || [tx.title, tx.remark, tx.amount, tx.category, tx.payment_method].some(value =>
+        String(value ?? "").toLowerCase().includes(q));
+    });
+  }, [allTransactions, searchQuery, filterType, filterCategory, filterStartDate, filterEndDate]);
+
+  useEffect(() => {
+    setVisibleHistoryCount(5);
+    setExportScope("filtered");
+    setHistoryActionMenuId(null);
+  }, [filterType, filterCategory, searchQuery, filterStartDate, filterEndDate]);
 
   const [interestData, setInterestData] = useState({ principal: "", startDate: "", endDate: "", interestType: "Local", rate: "", shareLang: "en" });
   const [interestResult, setInterestResult] = useState(null);
 
   const formRef = useRef(null);
   const [isAdminView, setIsAdminView] = useState(false);
+
+  useEffect(() => {
+    const nav = mobileNavRef.current;
+    if (!nav) return;
+    const sync = () => {
+      if (!dockGestureRef.current) positionDockLens(MOBILE_DOCK_TABS.indexOf(activeTab));
+    };
+    const reset=()=>restoreDock(MOBILE_DOCK_TABS.indexOf(activeTab),false);
+    window.addEventListener("blur",reset);
+    window.addEventListener("pageshow",reset);
+    document.addEventListener("visibilitychange",reset);
+    sync();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
+    observer?.observe(nav);
+    window.addEventListener("resize",reset);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize",reset);
+      window.removeEventListener("blur",reset);
+      window.removeEventListener("pageshow",reset);
+      document.removeEventListener("visibilitychange",reset);
+      dockGestureRef.current = null;
+      delete nav.dataset.dragging;
+      nav.querySelectorAll(".dock-target").forEach(button=>button.classList.remove("dock-target"));
+    };
+  }, [activeTab,positionDockLens,restoreDock,token,isAdminView,isAppLocked,serverOffline]);
 
 
   const [lockoutTimer, setLockoutTimer] = useState(() => {
@@ -850,17 +886,22 @@ function App() {
     return rem > 0 ? rem : 0;
   });
 
-  const switchAuthMode = (nextMode) => { setAuthMode(nextMode); setAuthError(""); setAuthSuccess(""); setShowPassword(false); };
+  const switchAuthMode = (nextMode) => { setGoogleOpen(false); setSessionMsg(""); setAuthMode(nextMode); setAuthError(""); setAuthSuccess(""); setShowPassword(false); };
 
   useEffect(() => {
     if (lockoutTimer <= 0) return;
-    const id = setInterval(() => setLockoutTimer((p) => { if (p <= 1) { localStorage.removeItem("lockoutUntil"); return 0; } return p - 1; }), 1000);
+    const id = setInterval(() => {
+      const left = Math.ceil((Number(localStorage.getItem("lockoutUntil")) - Date.now())/1000);
+      if (left <= 0) localStorage.removeItem("lockoutUntil");
+      setLockoutTimer(Math.max(0,left));
+    }, 1000);
     return () => clearInterval(id);
   }, [lockoutTimer]);
 
   useEffect(() => {
     if (loginOtpCooldown <= 0) return;
-    const id = setInterval(() => setLoginOtpCooldown((p) => (p <= 1 ? 0 : p - 1)), 1000);
+    const end = Date.now() + loginOtpCooldown*1000;
+    const id = setInterval(() => setLoginOtpCooldown(Math.max(0,Math.ceil((end-Date.now())/1000))), 1000);
     return () => clearInterval(id);
   }, [loginOtpCooldown]);
 
@@ -870,7 +911,7 @@ function App() {
     return () => clearInterval(id);
   }, [securityCooldown]);
 
-  const triggerLockout = (seconds = 900) => {
+  const triggerLockout = (seconds = 300) => {
     setLockoutTimer(seconds);
     localStorage.setItem("lockoutUntil", String(Date.now() + seconds * 1000));
   };
@@ -882,19 +923,22 @@ function App() {
     localStorage.removeItem("token");
     localStorage.removeItem("refreshToken");
     localStorage.removeItem("pmms_user");
+    sessionVersion.current++;
     tokenRef.current = null;
     refreshTokenRef.current = null;
-    setToken(null); setRefreshToken(null); setUserProfile(DEFAULT_PROFILE);
-    setPreview(null); setActivityTimes({}); setTransactions([]); setAllTransactions([]); setRawMonthlyData([]); setInsights(null);
+    setShowQuickAddSheet(false); setEditingId(null); setTitle(""); setRemark(""); setAmount(""); setPaymentMethod("cash");
+    setPushEnabled(false); setToken(null); setRefreshToken(null); setUserProfile(DEFAULT_PROFILE);
+    setPreview(null); setActivityTimes({}); setSearchQuery(""); setFilterType("All"); setFilterCategory("All"); setFilterStartDate(""); setFilterEndDate(""); setAllTransactions([]); setRawMonthlyData([]); setInsights(null);
     setSessions([]); setBlockedDevices([]); setSecurityChallenge(null);
     setShowProfileModal(false); setIsAdminView(false); setIsAppLocked(false); setServerOffline(false);
-    setExpiryWarning(""); setAuthError(""); setAuthSuccess(""); setLoginOtp(""); setLoginOtpSent(false);
+    setExpiryWarning(""); setAuthError(""); setAuthSuccess(""); setLoginOtp(""); setLoginOtpSent(false); setLoginReference("");
     setAuthMode("login"); setSessionMsg(notice);
   }, []);
 
   const completeLoginSession = useCallback((data, fallbackUsername = "", provider = "email") => {
     localStorage.setItem("token", data.accessToken);
     localStorage.setItem("refreshToken", data.refreshToken);
+    sessionVersion.current++;
     tokenRef.current = data.accessToken;
     refreshTokenRef.current = data.refreshToken;
     const resolvedProvider = data.user?.auth_provider || provider;
@@ -903,10 +947,10 @@ function App() {
       username: data.user?.display_name || data.user?.username || fallbackUsername || "User",
       login_username: data.user?.login_username || "",
       email: data.user?.email || "",
+      is_admin: data.user?.is_admin === true,
       auth_provider: resolvedProvider,
       preferred_language: data.user?.preferred_language || guestLanguageRef.current || "en",
       silent_mode: !!data.user?.silent_mode,
-      email_digest_enabled: data.user?.email_digest_enabled !== false,
     };
     localStorage.setItem("pmms_user", JSON.stringify(profileData));
     setUserProfile(profileData);
@@ -923,6 +967,7 @@ function App() {
       const res = await fetch(`${API}/auth/refresh-token`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: rt }) });
       if (res.status >= 500) return { token: null, dbError: true };
       const data = await res.json().catch(() => ({}));
+      if (refreshTokenRef.current !== rt) return { token: null, revoked: true };
       if (res.ok && data.accessToken) {
         localStorage.setItem("token", data.accessToken);
         tokenRef.current = data.accessToken;
@@ -935,11 +980,13 @@ function App() {
   }, [forceLocalLogout]);
 
   const authFetch = useCallback(async (path, options = {}, allowRetry = true) => {
+    const version = sessionVersion.current;
     const currentToken = tokenRef.current;
     if (!currentToken) return { ok: false, status: 401, data: {} };
     const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}), Authorization: `Bearer ${currentToken}` };
     const res = await fetch(`${API}${path}`, { ...options, headers });
     const data = await res.json().catch(() => ({}));
+    if (version !== sessionVersion.current) return { ok: false, revoked: true, data: {} };
     if (res.status === 503 || data.code === "DB_ERROR") return { ok: false, status: 503, dbError: true, data };
     if (res.status === 401 && data.code === "SESSION_REVOKED") {
       forceLocalLogout("🔒 This device was logged out remotely. Please log in again.");
@@ -988,10 +1035,44 @@ function App() {
   }, [token, refreshToken, forceLocalLogout]);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator && "PushManager" in window) {
-      navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((sub) => { if (sub) setPushEnabled(true); }).catch(() => {});
-    }
-  }, []);
+    if (!token || token === "null") return;
+    const sync = () => authFetch("/notifications/appearance", {
+      method: "PUT", body: JSON.stringify({ mode: appearanceMode }),
+    }).catch(() => {});
+    const timer = setTimeout(sync, 350);
+    window.addEventListener("online", sync);
+    return () => { clearTimeout(timer); window.removeEventListener("online", sync); };
+  }, [token, appearanceMode, authFetch]);
+
+  useEffect(() => {
+    if (!token || isProcessingPush) return;
+    let current = true;
+    const check = async () => {
+      let status = "off";
+      try {
+        if (!window.isSecureContext) status = "https";
+        else if (!("Notification" in window && "serviceWorker" in navigator && "PushManager" in window)) status = "unsupported";
+        else if (Notification.permission === "denied") status = "blocked";
+        else if (Notification.permission === "granted") {
+          const reg = await navigator.serviceWorker.getRegistration();
+          const sub = await reg?.pushManager?.getSubscription();
+          if (sub && current) {
+            const result = await authFetch("/notifications/subscription-status", {
+              method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }),
+            });
+            status = !result.ok ? "unknown" : result.data.enabled ? "on" : "off";
+          }
+        }
+      } catch { status = "unknown"; }
+      if (current) {
+        setPushStatus(status);
+        setPushEnabled(status === "on");
+      }
+    };
+    check();
+    window.addEventListener("focus", check);
+    return () => { current = false; window.removeEventListener("focus", check); };
+  }, [token, authFetch, isProcessingPush]);
 
   // =====================================================================
   // 🔒 BIOMETRIC LOCK
@@ -1029,8 +1110,13 @@ function App() {
   // =====================================================================
   // 🔑 AUTHENTICATION HANDLERS
   // =====================================================================
+  const showGoogleSignIn = () => {
+    switchAuthMode("login");
+    setLoginOtpSent(false); setLoginReference(""); setLoginOtp(""); setPassword(""); setGoogleOpen(true);
+    setSessionMsg(guestLanguage==="te" ? "ఈ ఇమెయిల్ Googleతో నమోదైంది. Googleతో లాగిన్ అవ్వండి. కోడ్ పంపలేదు." : "This email is registered with Google. Use Google Sign-In below. No email code was sent.");
+  };
   const handleSendLoginOtp = async () => {
-    if (loginOtpBusy || loginOtpCooldown > 0) return;
+    if (loginOtpBusy || authBusy || (loginOtpSent && loginOtpCooldown > 0)) return;
     setAuthError(""); setAuthSuccess("");
     if (lockoutTimer > 0) return setAuthError("Account temporarily locked. Wait for the countdown or reset your password.");
     if (!username.trim() || !password) return setAuthError("Enter your valid Username/Email and Password first, then tap Continue.");
@@ -1040,13 +1126,15 @@ function App() {
       const data = (res.headers.get("content-type") || "").includes("application/json") ? await res.json().catch(() => ({})) : {};
       if (res.status === 404) return setAuthError("Backend route /api/auth/login-otp was not found (404).");
       if (res.status === 403 && data.code === "DEVICE_BLOCKED") return setAuthError(`🚫 ${data.error || "This device was blocked by the account owner."}`);
-      if (res.ok) {
-        setLoginOtpSent(true); setLoginOtpCooldown(60);
+      if (res.ok && data.maskedEmail) {
+        setLoginReference(data.reference || "");
+        setLoginOtp(""); setLoginOtpSent(true); setLoginOtpCooldown(data.retryAfter || 60);
         setAuthSuccess(`📧 6-digit OTP sent to ${data.maskedEmail || "your registered email"}. Enter it below to sign in.`);
-        showToast("📧 Login OTP sent to your email!", "success");
       } else {
-        if (res.status === 429 && data.error?.toLowerCase().includes("locked")) return triggerLockout();
-        setAuthError(data.error || data.message || `Server returned error ${res.status}.`);
+        if (data.code === "GOOGLE_SIGN_IN") return showGoogleSignIn();
+        if (data.code === "PASSWORD_PAUSED") return triggerLockout(data.retryAfter);
+        if (data.retryAfter) { setLoginOtpSent(data.usable !== false); setLoginOtpCooldown(data.retryAfter); }
+        setAuthError(data.error || data.message || "The email could not be confirmed. Please try again.");
       }
     } catch { setAuthError("Cannot reach the server. Check your internet connection and try again."); }
     finally { setLoginOtpBusy(false); }
@@ -1054,7 +1142,7 @@ function App() {
 
   const login = async (e) => {
     if (e?.preventDefault) e.preventDefault();
-    if (authBusy) return;
+    if (authBusy || loginOtpBusy) return;
     setAuthError(""); setAuthSuccess("");
     if (lockoutTimer > 0) return setAuthError("Account temporarily locked. Please wait or reset your password.");
     if (!username.trim() || !password) return setAuthError("Please enter your Username/Email and Password.");
@@ -1064,9 +1152,11 @@ function App() {
       const res = await fetch(`${API}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username.trim(), password, otp: loginOtp.trim(), deviceId: deviceIdRef.current }) });
       const data = await res.json().catch(() => ({}));
       if (res.status === 403 && data.code === "DEVICE_BLOCKED") return setAuthError(`🚫 ${data.error || "This device was blocked."}`);
-      if (res.ok && data.accessToken) { setLoginOtp(""); setLoginOtpSent(false); setIsAppLoading(true); completeLoginSession(data, username.trim(), "email"); }
+      if (res.ok && data.accessToken) { setLoginOtp(""); setLoginOtpSent(false); setLoginReference(""); setIsAppLoading(true); completeLoginSession(data, username.trim(), "email"); }
       else {
-        if (res.status === 429 && data.error?.toLowerCase().includes("locked")) return triggerLockout();
+        if (data.code === "GOOGLE_SIGN_IN") return showGoogleSignIn();
+        if (data.code === "PASSWORD_PAUSED") return triggerLockout(data.retryAfter);
+        if (data.retryAfter) { setLoginOtpSent(data.usable !== false); setLoginOtpCooldown(data.retryAfter); }
         setAuthError(data.error || data.message || "Invalid credentials or OTP code.");
       }
     } catch { setAuthError("Unable to connect to the Subhams server. Check your internet."); }
@@ -1097,7 +1187,7 @@ function App() {
     try {
       const res = await fetch(`${API}/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), username: username.trim(), password }) });
       const data = await res.json().catch(() => ({}));
-      if (res.ok) { setOtp(""); setAuthMode("otp"); setAuthSuccess(`📧 6-digit code sent to ${email.trim()}.`); }
+      if (res.ok) { setOtp(""); setAuthMode("otp"); setAuthSuccess(`📧 6-digit code sent to ${email.trim()}.` + (data.reference ? " Email reference · "+data.reference : "")); }
       else setAuthError(data.error || "Registration failed.");
     } catch { setAuthError("Unable to reach server. Check your internet."); }
     finally { setAuthBusy(false); }
@@ -1127,7 +1217,8 @@ function App() {
     try {
       const res = await fetch(`${API}/auth/forgot-password`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim() }) });
       const data = await res.json().catch(() => ({}));
-      if (res.ok) { setOtp(""); setNewPassword(""); setAuthMode("reset_otp"); setAuthSuccess(`📧 Reset OTP sent to ${email.trim()}.`); }
+      if (data.code === "GOOGLE_SIGN_IN") return showGoogleSignIn();
+      if (res.ok) { setOtp(""); setNewPassword(""); setAuthMode("reset_otp"); setAuthSuccess(data.message || "Check your email for the latest code."); }
       else setAuthError(data.error || "Could not send reset code.");
     } catch { setAuthError(DEVICE_ERROR_MSG); }
     finally { setAuthBusy(false); }
@@ -1154,6 +1245,7 @@ function App() {
 
   const logout = async () => {
     if (!window.confirm("Are you sure you want to log out of this device?")) return;
+    if (pushEnabled) await Promise.race([disablePushNotifications(), new Promise(resolve => setTimeout(resolve, 2000))]);
     const rt = refreshTokenRef.current;
     if (rt) fetch(`${API}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: rt }) }).catch(() => {});
     setPushEnabled(false);
@@ -1165,10 +1257,12 @@ function App() {
   // =====================================================================
   const fetchSessions = useCallback(async () => {
     if (!tokenRef.current) return;
+    setAddedToday(null);
     setSessionsLoading(true);
     try {
       const r = await authFetch("/auth/sessions");
       if (r.ok) {
+        setAddedToday(r.data.addedToday ?? null);
         setSessions(Array.isArray(r.data.sessions) ? r.data.sessions : []);
         setBlockedDevices(Array.isArray(r.data.blockedDevices) ? r.data.blockedDevices : []);
         const provider = r.data.authProvider || "email";
@@ -1184,24 +1278,30 @@ function App() {
     try {
       const r = await authFetch("/auth/security/otp-request", { method: "POST", body: JSON.stringify(sessionId ? { action, sessionId } : { action }) });
       if (r.ok) {
-        const isEmergency = ["remove_device", "block_device", "remove_others"].includes(action);
-        setSecurityChallenge({ action, sessionId, deviceName, maskedEmail: r.data.maskedEmail || userProfile.email });
-        setSecurityOtp(""); setSecurityCooldown(isEmergency ? 0 : 60);
+        setSecurityChallenge({ action, sessionId, deviceName, reference:r.data.reference, maskedEmail: r.data.maskedEmail || userProfile.email });
+        setSecurityOtp(""); setSecurityCooldown(r.data.retryAfter || 60);
         showToast("📧 6-digit security code sent to your email!", "success");
-      } else if (!r.revoked) showToast(r.data.error || "Could not send security code.", "error");
+      } else if (!r.revoked) {
+        if (r.data.retryAfter) setSecurityCooldown(r.data.retryAfter);
+        showToast(r.data.error || "Could not send security code.", "error");
+      }
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
     finally { setSecurityBusy(false); }
   };
 
   const confirmSecurityChallenge = async () => {
-    if (!securityChallenge) return;
+    if (!securityChallenge || securityBusy || securityChallenge.remaining === 0) return;
     if (securityOtp.trim().length < 6) return showToast("Please enter the full 6-digit email code.", "error");
     setSecurityBusy(true);
     try {
       const body = { action: securityChallenge.action, otp: securityOtp.trim(), ...(securityChallenge.sessionId ? { sessionId: securityChallenge.sessionId } : {}) };
       const r = await authFetch("/auth/security/otp-confirm", { method: "POST", body: JSON.stringify(body) });
       if (r.ok) { showToast(`✅ ${r.data.message || "Security change applied!"}`, "success"); setSecurityChallenge(null); setSecurityOtp(""); fetchSessions(); }
-      else if (!r.revoked) showToast(r.data.error || "Invalid code.", "error");
+      else if (!r.revoked) {
+        setSecurityOtp("");
+        setSecurityChallenge(prev => prev && ({...prev, remaining:r.data.remaining}));
+        showToast(r.data.error || "Invalid code.", "error");
+      }
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
     finally { setSecurityBusy(false); }
   };
@@ -1251,18 +1351,7 @@ function App() {
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
   };
 
-  const toggleEmailDigest = async (turnOn) => {
-    try {
-      const r = await authFetch("/notifications/toggle-email-digest", { method: "PUT", body: JSON.stringify({ email_digest_enabled: turnOn }) });
-      if (r.ok) {
-        const updated = { ...userProfile, email_digest_enabled: turnOn };
-        setUserProfile(updated); localStorage.setItem("pmms_user", JSON.stringify(updated));
-        showToast(turnOn ? "📧 Offline email reports ON" : "📧 Offline email reports OFF", "info");
-      }
-    } catch { showToast(DEVICE_ERROR_MSG, "error"); }
-  };
-
- const setupPushNotifications = async (allowLocalDev = false) => {
+  const setupPushNotifications = async (allowLocalDev = false) => {
     const installedNow = isAppInstalled || checkStandaloneInstalled();
     if (!installedNow && !(allowLocalDev && isLocalhost)) {
       handleInstallApp();
@@ -1302,9 +1391,6 @@ function App() {
 
       if (r.ok) {
         setPushEnabled(true);
-        const updated = { ...userProfile, silent_mode: false };
-        setUserProfile(updated);
-        localStorage.setItem("pmms_user", JSON.stringify(updated));
         showToast(
           langRef.current === "te"
             ? "✅ నోటిఫికేషన్‌లు ప్రారంభించబడ్డాయి!"
@@ -1329,11 +1415,13 @@ function App() {
       if (showLoader) setIsAppLoading(false);
       return;
     }
+    const version = sessionVersion.current;
     if (showLoader) { setIsAppLoading(true); setBootAttempt(1); setIsWakingServer(false); }
     const maxAttempts = showLoader ? 3 : 1;
     const wakeTimer = showLoader ? window.setTimeout(() => setIsWakingServer(true), 3000) : null;
     try {
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        if (sessionVersion.current !== version) return;
         setBootAttempt(attempt);
         try {
           const pRes = await authFetch("/auth/me");
@@ -1353,20 +1441,36 @@ function App() {
             if (pRes.data.user.auth_provider) setAuthProvider(pRes.data.user.auth_provider);
           }
           const [tRes, mRes, iRes] = await Promise.all([authFetch("/transactions"), authFetch("/transactions/monthly"), authFetch("/transactions/insights")]);
-          if (tRes.revoked) return;
+          if (tRes.revoked || version !== sessionVersion.current) return;
           authFetch("/notifications/check-behavior", { method: "POST" }).catch(() => {});
           if (tRes.ok && Array.isArray(tRes.data)) {
             const storedPaymentMethods = readStoredPaymentMethods();
+            const legacyLabels = [];
             const withPaymentMethod = tRes.data.map((transaction) => {
               const payment_method = transaction.type === "pending"
                 ? null
                 : transaction.payment_method
                   || transaction.paymentMethod
                   || getStoredPaymentMethod(transaction, storedPaymentMethods);
+              if (transaction.payment_method === null && payment_method && transaction.type !== "pending" &&
+                  (transaction._id || transaction.id) && normalizePaymentMethod(payment_method) === payment_method) {
+                legacyLabels.push({ id: String(transaction._id || transaction.id), method: payment_method });
+              }
               return payment_method ? { ...transaction, payment_method } : transaction;
             });
+            if (legacyLabels.length) {
+              const ownerToken = tokenRef.current;
+              const syncLabels = async () => {
+                for (let i = 0; i < legacyLabels.length && ownerToken === tokenRef.current; i += 100) {
+                  const result = await authFetch("/transactions/payment-labels", {
+                    method: "POST", body: JSON.stringify({ items: legacyLabels.slice(i, i + 100) }),
+                  });
+                  if (!result.ok) throw new Error();
+                }
+              };
+              syncLabels().catch(() => showToast("Payment labels will retry on the next refresh.", "error"));
+            }
             setPaymentMethodsById(storedPaymentMethods);
-            setTransactions(withPaymentMethod);
             setAllTransactions(withPaymentMethod);
           }
           if (mRes.ok && Array.isArray(mRes.data)) setRawMonthlyData(mRes.data);
@@ -1428,38 +1532,20 @@ function App() {
       const r = await authFetch(isEditing ? `/transactions/${editingId}` : "/transactions", {
         method: isEditing ? "PUT" : "POST",
         body: JSON.stringify({
-          title: txTitle, amount: txAmount, type, category: txCategory,
+          title: txTitle, amount: txAmount, type, category: txCategory, payment_method: txPaymentMethod,
           date: overrides.date || date || toISTDateKey(),
           remark: String(overrides.remark !== undefined ? overrides.remark : remark).trim().slice(0, 80),
         }),
       });
       if (r.ok) {
-        if (type !== "pending") {
-          const returnedTransaction = r.data?.transaction
-            || r.data?.data?.transaction
-            || (r.data?.title || r.data?._id || r.data?.id ? r.data : {});
-          const paymentRecord = {
-            ...returnedTransaction,
-            _id: returnedTransaction._id || returnedTransaction.id || (isEditing ? editingId : undefined),
-            type,
-            title: txTitle,
-            amount: txAmount,
-            date: overrides.date || date || toISTDateKey(),
-          };
-          try {
-            setPaymentMethodsById(saveStoredPaymentMethod(paymentRecord, txPaymentMethod));
-          } catch (storageError) {
-            console.error("Transaction saved, but its payment method could not be stored locally.", storageError);
-            showToast(t("paymentMethodLocalSaveError"), "error");
-          }
-        } else if (isEditing) {
+        if (isEditing) {
           const previousTransaction = allTransactions.find((item) => (item._id || item.id) === editingId)
             || transactions.find((item) => (item._id || item.id) === editingId)
             || { _id: editingId };
           try {
             setPaymentMethodsById(removeStoredPaymentMethod(previousTransaction));
           } catch (storageError) {
-            console.error("Could not clear payment method details after marking an entry pending.", storageError);
+            console.error("Could not clear payment method details after editing an entry.", storageError);
           }
         }
         const saved = r.data?.transaction || r.data?.data?.transaction || r.data;
@@ -1473,53 +1559,17 @@ function App() {
         const messageKey = isEditing ? "entryUpdatedMessage" : "entrySavedMessage";
         const savedAmount = hideBalance ? "₹••••" : `₹${txAmount.toLocaleString("en-IN")}`;
         const msg = `✅ ${t(messageKey).replace("{amount}", savedAmount).replace("{type}", t(type))}`;
-        const keepQuickAddOpen = showQuickAddSheet && window.innerWidth <= 768;
-        const keepQuickAddOpenForAnotherEntry = keepQuickAddOpen && !isEditing;
         setTxSuccessMsg(msg);
         showToast(msg, "success");
-        if (!keepQuickAddOpen) {
-          setQuickAddFormVersion(version => version + 1);
-          setTitle("");
-          setAmount("");
-          setRemark("");
-          setEditingId(null);
-          setCategory("Other");
-          setDate("");
-          setPaymentMethod("cash");
-          setShowQuickAddSheet(false);
-        } else if (keepQuickAddOpenForAnotherEntry) {
-          setQuickAddFormVersion((version) => version + 1);
-          setTitle("");
-          setAmount("");
-          setRemark("");
-          setEditingId(null);
-          setCategory("Other");
-          setDate("");
-          setPaymentMethod("cash");
-        }
+        setQuickAddFormVersion(version => version + 1);
+        setTitle("");
+        setAmount("");
+        setRemark("");
+        setEditingId(null);
+        setCategory("Other");
+        setDate("");
+        setPaymentMethod("cash");
         await fetchAllData(false);
-        if (quickAddSuccessTimerRef.current) window.clearTimeout(quickAddSuccessTimerRef.current);
-        if (keepQuickAddOpen) {
-          if (!keepQuickAddOpenForAnotherEntry) {
-            setTitle("");
-            setAmount("");
-            setRemark("");
-            setEditingId(null);
-            setCategory("Other");
-            setDate("");
-            setPaymentMethod("cash");
-            quickAddSuccessTimerRef.current = window.setTimeout(() => {
-              quickAddSuccessTimerRef.current = null;
-              setShowQuickAddSheet(false);
-              setTxSuccessMsg("");
-            }, 1600);
-          }
-        } else {
-          quickAddSuccessTimerRef.current = window.setTimeout(() => {
-            quickAddSuccessTimerRef.current = null;
-            setTxSuccessMsg("");
-          }, 4000);
-        }
         return { ok: true };
       }
       const errText = r.data?.message || r.data?.error || "Could not save transaction.";
@@ -1545,24 +1595,13 @@ function App() {
     setEditingId(tx._id || tx.id); setCategory(tx.category || "Other"); setEntryType(tx.type || "expense");
     setPaymentMethod(tx.payment_method || tx.paymentMethod || getStoredPaymentMethod(tx, paymentMethodsById) || "cash");
     setDate(toISTDateKey(tx.date) || toISTDateKey()); setTxErrorMsg("");
-    if (window.innerWidth <= 768) openQuickAddSheet();
-    else {
-      setActiveTab("home"); setShowQuickAddSheet(false);
-      window.setTimeout(() => { formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); document.getElementById("desktop-entry-amount")?.focus({ preventScroll: true }); }, 100);
-    }
+    openQuickAddSheet();
   };
 
   const cancelEdit = () => {
     setQuickAddFormVersion(version => version + 1);
     entrySourceRef.current = "add_tx_manual";
     setTitle(""); setAmount(""); setRemark(""); setEditingId(null); setCategory("Other"); setPaymentMethod("cash"); setTxErrorMsg(""); setDate(""); closeQuickAddSheet();
-  };
-
-  const focusDesktopEntry = () => {
-    if (activeTab === "home" && window.innerWidth > 768) {
-      setShowQuickAddSheet(false);
-      window.setTimeout(() => { formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); document.getElementById("desktop-entry-amount")?.focus({ preventScroll: true }); }, 60);
-    } else openQuickAddSheet();
   };
 
   const deleteTransaction = async (id) => {
@@ -1600,46 +1639,34 @@ function App() {
         setActivityTimes(prev => ({ ...prev, [txId]: stamp }));
         const update = list => list.map(item => (item._id || item.id) === txId ? { ...item, ...settled } : item);
         setAllTransactions(update);
-        setTransactions(update);
         trackPmFeature("pending_settled");
         showToast(type === "income" ? "✅ Pending marked received." : "✅ Pending marked paid.", "success");
         await fetchAllData(false);
-        if (activeTab === "history" && filterType === "pending") await applyFilters();
       } else if (!r.revoked) showToast(r.data.message || r.data.error || "Could not settle.", "error");
     } catch { showToast(DEVICE_ERROR_MSG, "error"); }
     finally { setSettlingTransactionId(null); }
   };
 
-  const applyFilters = async (overrides = {}) => {
-    setVisibleHistoryCount(5);
-    const query = new URLSearchParams({
-      type: overrides.type !== undefined ? overrides.type : filterType,
-      category: overrides.category !== undefined ? overrides.category : filterCategory,
-      search: overrides.search !== undefined ? overrides.search : searchQuery,
-      startDate: overrides.startDate !== undefined ? overrides.startDate : filterStartDate,
-      endDate: overrides.endDate !== undefined ? overrides.endDate : filterEndDate,
-    }).toString();
-    try {
-      const r = await authFetch(`/transactions/filter?${query}`);
-      if (r.ok && Array.isArray(r.data)) { setTransactions(r.data); setExportScope("filtered"); }
-      else if (!r.revoked) showToast(r.data.error || DEVICE_ERROR_MSG, "error");
-    } catch { showToast(DEVICE_ERROR_MSG, "error"); }
-  };
-
   const clearFilters = () => {
-    setVisibleHistoryCount(5); setFilterType("All"); setFilterCategory("All"); setSearchQuery(""); setFilterStartDate(""); setFilterEndDate("");
-    fetchAllData(false);
+    setVisibleHistoryCount(5);
+    setFilterType("All");
+    setFilterCategory("All");
+    setSearchQuery("");
+    setFilterStartDate("");
+    setFilterEndDate("");
+    setShowDateFilter(false);
   };
 
   const viewPendingTransactions = () => {
-    setActiveTab("history"); setFilterType("pending"); setFilterCategory("All"); setSearchQuery(""); setFilterStartDate(""); setFilterEndDate("");
-    applyFilters({ type: "pending", category: "All", search: "", startDate: "", endDate: "" });
+    clearFilters();
+    setActiveTab("history");
+    setFilterType("pending");
   };
 
   const { exportStatement, downloadSingleReceiptJpg } = createReceiptExporter({
     allTransactions, transactions, exportScope, filterStartDate, filterEndDate, language, theme: activeAppearance,
     userProfile, trackPmFeature, setExportingFormat, showToast, exportInFlightRef, paymentMethodsById, hideBalance,
-    formatTransactionDate, formatDateTime, isDuplicateCategoryTitle,
+    formatTransactionDate, isDuplicateCategoryTitle,
   });
 
   // =====================================================================
@@ -1675,21 +1702,26 @@ function App() {
   // 📈 TOTALS & INSIGHTS
   // =====================================================================
   const todayIso = toISTDateKey();
-  const { income, expense, pending, todayIncome, todayExpense, localTopSpend } = useMemo(() => {
+  const { income, expense, pending, todayIncome, todayExpense, localTopSpend, weekly } = useMemo(() => {
     const totals = { income: 0, expense: 0, pending: 0, todayIncome: 0, todayExpense: 0 };
     const spend = new Map();
+    const weekly = Array(14).fill(0);
+    const todayMs = Date.parse(todayIso);
     for (const tx of allTransactions) {
       const value = Number(tx.amount);
       if (tx.type === "pending") { totals.pending += value; continue; }
       if (tx.type !== "income" && tx.type !== "expense") continue;
+      const day = toISTDateKey(tx.date || "");
       totals[tx.type] += value;
       if (tx.type === "expense") {
         const key = tx.category || "Other";
         spend.set(key, (spend.get(key) || 0) + value);
+        const age = (todayMs - Date.parse(day)) / 86400000;
+        if (age >= 0 && age < 14) weekly[age] += Math.round(value * 100);
       }
-      if (toISTDateKey(tx.date || "") === todayIso) totals[tx.type === "income" ? "todayIncome" : "todayExpense"] += value;
+      if (day === todayIso) totals[tx.type === "income" ? "todayIncome" : "todayExpense"] += value;
     }
-    return { ...totals, localTopSpend: [...spend].sort((a, b) => b[1] - a[1])[0] };
+    return { ...totals, weekly, localTopSpend: [...spend].sort((a, b) => b[1] - a[1])[0] };
   }, [allTransactions, todayIso]);
   const balance = Math.round((income - expense) * 100) / 100;
   const topSpendCategory = insights?.topCategory && Number(insights.amount) > 0 ? insights.topCategory : localTopSpend?.[0] || "Other";
@@ -1698,7 +1730,8 @@ function App() {
 
   const fmtMoney = (val) => (hideBalance ? "₹••••" : `₹${Number(val || 0).toLocaleString("en-IN", {maximumFractionDigits: 2})}`);
   const fmtInsightMoney = (val) => (hideBalance ? "₹••••" : `₹${Number(val || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
-  const spendPercent = income > 0 ? Math.min(100, Math.round((expense / income) * 100)) : expense > 0 ? 100 : 0;
+  const spentOfIncome = income > 0 ? Math.round((expense / income) * 100) : 0;
+  const spendPercent = Math.min(100, spentOfIncome);
   const savePercent = 100 - spendPercent;
 
   const pieData = [
@@ -1710,7 +1743,7 @@ function App() {
   let smartMsg = null, smartMsgTe = null, insightClass = "insight-blue";
   if (income > 0 || expense > 0) {
     const topDrain = translateCategory(language, topSpendCategory);
-    if (expense > income) {
+    if (expense > income && income > 0) {
       const def = expense - income;
       smartMsg = `⚠️ Budget Alert: Expenses exceed income by ${fmtInsightMoney(def)}. Top spend: ${topDrain} (${fmtInsightMoney(topSpendAmount)}).`;
       smartMsgTe = `⚠️ బడ్జెట్ హెచ్చరిక: ఖర్చులు ఆదాయం కంటే ${fmtInsightMoney(def)} ఎక్కువ. ప్రధాన ఖర్చు ${topDrain} (${fmtInsightMoney(topSpendAmount)}).`;
@@ -1739,6 +1772,13 @@ function App() {
 
   const renderInsightPanel = (headingKey) => {
     if (!smartMsg && topSpendAmount <= 0 && pending <= 0) return null;
+    const recent = weekly.slice(0, 7).reduce((sum, n) => sum + n, 0);
+    const prior = weekly.slice(7).reduce((sum, n) => sum + n, 0);
+    const change = recent - prior;
+    const delta = fmtMoney(Math.abs(change) / 100);
+    const trend = language === "te"
+      ? !prior ? "పోల్చడానికి గత 7 రోజుల ఖర్చులు లేవు" : !change ? "గత 7 రోజులంతే" : "గత 7 రోజుల కంటే " + delta + (change > 0 ? " ఎక్కువ" : " తక్కువ")
+      : !prior ? "No expenses recorded in the previous 7 days" : !change ? "Same as the previous 7 days" : delta + (change > 0 ? " more" : " less") + " than the previous 7 days";
     const topSpendLabel = t("topSpendChip").replace("{category}", translateCategory(language, topSpendCategory)).replace("{amount}", fmtMoney(topSpendAmount)).replace("{percent}", String(topSpendPercent));
     const pendingLabel = t("pendingChip").replace("{amount}", fmtMoney(pending));
     const todayLabel = t("todayPaceChip").replace("{income}", fmtMoney(todayIncome)).replace("{expense}", fmtMoney(todayExpense));
@@ -1747,13 +1787,26 @@ function App() {
         <div className={insightClass}>
           <h4>💡 {t(headingKey)}</h4>
           {smartMsg && <div className="insight-headline">{language === "te" ? smartMsgTe : smartMsg}</div>}
-          {(income > 0 || expense > 0) && (
+          {!hideBalance && (recent > 0 || prior > 0) && (
+            <div className="weekly-pace">
+              <div>
+                <strong>{language === "te" ? "చివరి 7 రోజుల ఖర్చు" : "Last 7 days spent"} · {fmtMoney(recent / 100)}</strong>
+                <span>{trend}</span>
+              </div>
+              <div className="week-bars" aria-hidden="true">
+                {weekly.slice(0, 7).reverse().map((value, index) => (
+                  <i key={index} style={{ height: Math.max(5, value / Math.max(1, ...weekly.slice(0, 7)) * 100) + "%", opacity: value ? 1 : 0.35 }}/>
+                ))}
+              </div>
+            </div>
+          )}
+          {income > 0 && (
             <div className="insight-progress">
               <div className="insight-progress-labels">
                 <span>{t("spendVsSave")}</span>
-                <span>{t("spent")} {spendPercent}% · {t("saved")} {savePercent}%</span>
+                <span>{t("spent")} {spentOfIncome}% · {t("saved")} {savePercent}%</span>
               </div>
-              <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spendPercent}%, ${t("saved")} ${savePercent}%`}>
+              <div className="insight-progress-track" role="img" aria-label={`${t("spent")} ${spentOfIncome}%, ${t("saved")} ${savePercent}%`}>
                 <span className="insight-progress-spend" style={{ width: `${spendPercent}%` }} />
                 <span className="insight-progress-save" style={{ width: `${savePercent}%` }} />
               </div>
@@ -1789,6 +1842,7 @@ function App() {
       || tx.paymentMethod
       || getStoredPaymentMethod(tx, paymentMethodsById);
     const paymentInfo = txPaymentMethod ? getPaymentMethodInfo(txPaymentMethod, language) : null;
+    const recorded = recordedAt(tx);
     const dupTitle = isDuplicateCategoryTitle(tx.title, txCategory, language);
     const bgColor = isInc ? "rgba(240, 253, 244, 0.86)" : isExp ? "rgba(254, 242, 242, 0.86)" : "rgba(255, 251, 235, 0.88)";
     const borderColor = isInc ? "#10b981" : isExp ? "#ef4444" : "#f59e0b";
@@ -1815,7 +1869,10 @@ function App() {
             </div>
           )}
           <div className="history-item-meta">
-            <span>{formatDate(tx.date)}</span>
+            <div className="entry-stamp"><span>{formatDate(tx.date)}</span>
+            {recorded && <time dateTime={recorded.toISOString()} title={formatDateTime(recorded,language) + " IST"}>
+              {recordedTime(tx)}
+            </time>}</div>
             {paymentInfo && <span className={`history-payment-badge payment-brand-${paymentInfo.id || "cash"}`}><span className="payment-brand-mark" aria-hidden="true">{paymentInfo.icon ? <img src={paymentInfo.icon} alt="" /> : paymentInfo.mark}</span>{paymentInfo.label}</span>}
           </div>
         </div>
@@ -1831,7 +1888,7 @@ function App() {
           </button>
           {historyActionMenuId === txId && (
             <div className="history-action-menu" role="group" aria-label={`${t("historyActions")}: ${tx.title || translateCategory(language, txCategory)}`} onKeyDown={(event) => event.key === "Escape" && setHistoryActionMenuId(null)}>
-              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setHistoryActionMenuId(null); downloadSingleReceiptJpg(tx, "share"); }}><Share2 size={14} /> {t("shareReceipt")}</button>
+              <button type="button" disabled={exportingFormat !== ""} onClick={() => { setHistoryActionMenuId(null); setPreview(tx); }}><Share2 size={14} /> {t("shareReceipt")}</button>
               <button type="button" disabled={exportingFormat !== ""} onClick={() => { setHistoryActionMenuId(null); downloadSingleReceiptJpg(tx, "download"); }}><ImageIcon size={14} /> {t("saveReceiptJpg")}</button>
               <button type="button" disabled={!!exportingFormat} onClick={() => { setHistoryActionMenuId(null); setPreview(tx); }}>
                 <Eye size={14}/>{language === "te" ? "రసీదు చూడండి" : "Preview"}
@@ -1866,11 +1923,13 @@ function App() {
   // =====================================================================
   if (!token) {
     const guideItems = [
+      { icon: "📅", title: guestLanguage==="te" ? "రోజువారీ లెక్కలు" : "Your month at a glance", description: guestLanguage==="te" ? "క్యాలెండర్‌లో ఒక రోజు ఎంచుకుని హిస్టరీ చూడండి." : "Pick a date in Analytics to see that day’s entries in History." },
       { icon: "🔐", title: t("guideSecureTitle"), description: t("guideSecureDescription") },
-      { icon: "💵", title: t("guideVaultTitle"), description: t("guideVaultDescription") },
+      { icon: "₹", title: t("guidePaymentsTitle"), description: t("guidePaymentsDescription") },
+      { icon: "🔔", title: t("guideAlertsTitle"), description: t("guideAlertsDescription") },
       { icon: "🖼️", title: t("guideReceiptTitle"), description: t("guideReceiptDescription") },
       { icon: "🛡️", title: t("guideDevicesTitle"), description: t("guideDevicesDescription") },
-      { icon: "🌿", title: t("guideAdaptiveTitle"), description: t("guideAdaptiveDescription") },
+      { icon: "◐", title: t("guideThemeTitle"), description: t("guideThemeDescription") },
     ];
     return (
       <div className={!animationsEnabled ? "no-anim" : ""} data-perf={performanceTier} data-appearance={activeAppearance} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "radial-gradient(circle at 15% 20%, #1e3a8a 0%, #0f172a 48%, #020617 100%)", padding: "22px 14px", position: "relative", overflow: "hidden" }}>
@@ -1878,26 +1937,26 @@ function App() {
         {lockoutTimer > 0 && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(2,6,23,0.96)", zIndex: 9999, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px", textAlign: "center" }}>
             <div style={{ background: "rgba(245,158,11,0.14)", padding: "20px", borderRadius: "50%", marginBottom: "18px", border: "1px solid rgba(245,158,11,0.3)" }}><Lock size={46} color="#f59e0b" /></div>
-            <h1 style={{ fontSize: "clamp(1.5rem, 6vw, 2.2rem)", color: "white", margin: "0 0 8px 0" }}>Security Checkpoint</h1>
-            <div style={{ fontSize: "24px", color: "#fbbf24", fontWeight: "900", margin: "8px 0" }}>Access restored in: {Math.floor(lockoutTimer / 60)}m {lockoutTimer % 60}s</div>
-            <p style={{ margin: "16px 0 24px 0", maxWidth: "340px", color: "#cbd5e1", lineHeight: "1.6", fontSize: "14px" }}>Too many failed attempts. Reset your password via email to unlock immediately.</p>
+            <h1 style={{ fontSize: "clamp(1.5rem, 6vw, 2.2rem)", color: "white", margin: "0 0 8px 0" }}>{guestLanguage === "te" ? "కాసేపు ఆగండి" : "Take a short break"}</h1>
+            <div style={{ fontSize: "24px", color: "#fbbf24", fontWeight: "900", margin: "8px 0" }}>{guestLanguage === "te" ? "మళ్లీ ప్రయత్నించండి" : "Try again in"} {Math.floor(lockoutTimer / 60)}m {lockoutTimer % 60}s</div>
+            <p style={{ margin: "16px 0 24px 0", maxWidth: "340px", color: "#cbd5e1", lineHeight: "1.6", fontSize: "14px" }}>{guestLanguage === "te" ? "ఐదు ప్రయత్నాలు విఫలమయ్యాయి. వివరాలు సరిచూసి మళ్లీ ప్రయత్నించండి." : "Five sign-ins failed. Check your email or username and password before trying again. No login code was sent for these attempts."}</p>
             <button onClick={() => { switchAuthMode("forgot"); setLockoutTimer(0); localStorage.removeItem("lockoutUntil"); }} style={{ padding: "14px 28px", background: "#3b82f6", color: "white", border: "none", borderRadius: "12px", cursor: "pointer", fontWeight: "800", fontSize: "16px", width: "100%", maxWidth: "300px" }}>Reset Password via Email</button>
           </div>
         )}
 
         <div className="auth-layout fade-up">
-          <div className="auth-guide-card">
+          <div id="explore-guide" className="auth-guide-card feature-guide">
             <button type="button" className="auth-guide-header auth-guide-header-toggle" onClick={() => setShowLoginGuide(!showLoginGuide)} aria-expanded={showLoginGuide}>
               <span className="auth-guide-expand-indicator">{showLoginGuide ? <ChevronUp size={18} /> : <ChevronDown size={18} />}</span>
               <span className="auth-guide-header-content">
-                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(250,204,21,0.18)", color: "#fde047", padding: "4px 11px", borderRadius: "999px", fontSize: "11px", fontWeight: "800", marginBottom: "8px" }}>✨ {t("whatNew").toUpperCase()}</div>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "rgba(250,204,21,0.18)", color: "#fde047", padding: "4px 11px", borderRadius: "999px", fontSize: "11px", fontWeight: "800", marginBottom: "8px" }}>✨ {guestLanguage === "te" ? "ఫీచర్లు చూడండి" : "Explore PMMS"}</div>
                 <h2 style={{ margin: "0 0 4px 0", fontSize: "clamp(1.25rem, 3vw, 1.6rem)", fontWeight: "900", color: "#ffffff" }}>{t("loginGuideHeading")}</h2>
                 <p style={{ margin: 0, fontSize: "13px", color: "#cbd5e1" }}>{t("loginGuideSubtitle")}</p>
               </span>
             </button>
             <div style={{ marginTop: "16px" }} className={`auth-guide-items${showLoginGuide ? " open" : ""}`}>
               {guideItems.map((g, idx) => (
-                <div key={idx} style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "15px", padding: "12px 14px", display: "flex", gap: "12px", alignItems: "flex-start" }}>
+                <div key={idx} className="feature-line" style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "15px", padding: "12px 14px", display: "flex", gap: "12px", alignItems: "flex-start" }}>
                   <span style={{ fontSize: "20px", lineHeight: 1.2 }}>{g.icon}</span>
                   <div>
                     <div style={{ fontWeight: "800", fontSize: "13.5px", color: "#fff", marginBottom: "3px" }}>{g.title}</div>
@@ -1906,9 +1965,10 @@ function App() {
                 </div>
               ))}
             </div>
+            {showLoginGuide && <button type="button" className="guide-back" onClick={()=>{setShowLoginGuide(false);document.querySelector(".auth-card-brand-row")?.scrollIntoView?.({block:"center"});}}>{t("backToSignIn")}</button>}
           </div>
 
-          <div style={{ width: "100%", background: "rgba(255,255,255,0.95)", padding: "30px 24px", borderRadius: "28px", border: "1.5px solid rgba(255,255,255,0.98)", boxShadow: "0 28px 65px rgba(0,0,0,0.48)", textAlign: "center" }}>
+          <div className="signin-card" style={{ width: "100%", background: "rgba(255,255,255,0.95)", padding: "30px 24px", borderRadius: "28px", border: "1.5px solid rgba(255,255,255,0.98)", boxShadow: "0 28px 65px rgba(0,0,0,0.48)", textAlign: "center" }}>
             <div className="auth-card-brand-row">
               <h1 className="brand-logo" style={{ fontSize: "2.35rem", marginBottom: "2px" }}>SUBHAMS</h1>
               <button type="button" className="guest-language-switch" aria-label={t("guestLanguage")} onClick={() => updateGuestLanguage(guestLanguage === "te" ? "en" : "te")}>
@@ -1917,7 +1977,11 @@ function App() {
             </div>
             <p style={{ margin: "0 0 18px 0", fontSize: "12px", fontWeight: "800", color: "#64748b", letterSpacing: "1px" }}>{t("personalMoneyManagementSystem").toUpperCase()}</p>
 
-            {(authMode === "login" || authMode === "register") && (
+            {authMode === "login" && !loginOtpSent && <button type="button" className="explore-link" aria-controls="explore-guide" aria-expanded={showLoginGuide}
+              onClick={()=>{setShowLoginGuide(true);requestAnimationFrame(()=>document.getElementById("explore-guide")?.scrollIntoView?.({block:"start"}));}}>
+              <span>{guestLanguage==="te" ? "PMMS చూడండి" : "Explore PMMS"}<small>{guestLanguage==="te" ? "ఖర్చులు · రసీదులు · విశ్లేషణ" : "Track spending · Receipts · Insights"}</small></span><ArrowRight size={20}/>
+            </button>}
+            {((authMode === "login" && !loginOtpSent) || authMode === "register") && (
               <div style={{ display: "flex", background: "#f1f5f9", padding: "4px", borderRadius: "14px", marginBottom: "18px", border: "1px solid #e2e8f0" }}>
                 <button type="button" onClick={() => switchAuthMode("login")} style={{ flex: 1, padding: "10px", borderRadius: "10px", border: "none", fontSize: "14px", fontWeight: "800", cursor: "pointer", background: authMode === "login" ? "#0f172a" : "transparent", color: authMode === "login" ? "#fff" : "#64748b" }}>{t("signIn")}</button>
                 <button type="button" onClick={() => switchAuthMode("register")} style={{ flex: 1, padding: "10px", borderRadius: "10px", border: "none", fontSize: "14px", fontWeight: "800", cursor: "pointer", background: authMode === "register" ? "#10b981" : "transparent", color: authMode === "register" ? "#fff" : "#64748b" }}>{t("createAccount")}</button>
@@ -1925,28 +1989,42 @@ function App() {
             )}
 
             {sessionMsg && authMode === "login" && <div style={{ padding: "11px 13px", marginBottom: "12px", background: "#eff6ff", color: "#1e40af", border: "1px solid #93c5fd", borderRadius: "12px", fontSize: "13px", fontWeight: "700", textAlign: "left" }}>{sessionMsg}</div>}
-            {authSuccess && <div style={{ padding: "11px 13px", marginBottom: "12px", background: "#f0fdf4", color: "#065f46", border: "1px solid #86efac", borderRadius: "12px", fontSize: "13px", fontWeight: "700", textAlign: "left" }}>{authSuccess}</div>}
+            {authSuccess && <div role="status" style={{ padding: "11px 13px", marginBottom: "12px", background: "#f0fdf4", color: "#065f46", border: "1px solid #86efac", borderRadius: "12px", fontSize: "13px", fontWeight: "700", textAlign: "left" }}>{authSuccess}</div>}
             {authError && <div style={{ padding: "11px 13px", marginBottom: "12px", background: "#fef2f2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: "12px", fontSize: "13px", fontWeight: "700", textAlign: "left" }}>{authError}</div>}
 
             {authMode === "login" && (
               <form onSubmit={(e) => { if (loginOtpSent) login(e); else { e.preventDefault(); handleSendLoginOtp(); } }} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                <input className="input-field" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={t("usernameOrEmail")} value={username} onChange={(e) => { setUsername(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
-                <div style={{ position: "relative" }}>
-                  <input className="input-field" style={{ paddingRight: "46px" }} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder={t("password")} value={password} onChange={(e) => { setPassword(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
+                {!googleOpen && <>
+                <div className="signin-step">
+                  <b>{loginOtpSent ? (guestLanguage==="te" ? "2 / 2 · ఇమెయిల్ కోడ్" : "2 of 2 · Check your email") : (guestLanguage==="te" ? "1 / 2 · మీ వివరాలు" : "1 of 2 · Sign in with email")}</b>
+                  {loginOtpSent ? (guestLanguage==="te" ? "15 నిమిషాల్లో 3 కోడ్‌లు. తాజా కోడ్‌కు 5 నిమిషాలు, 3 ప్రయత్నాలు." : "Up to 3 emails in 15 minutes. The newest code lasts 5 minutes and allows 3 tries.") :
+                  (guestLanguage==="te" ? "వివరాలు సరైనప్పుడే కోడ్ పంపుతాము. 5 పొరపాట్ల తర్వాత 5 నిమిషాలు ఆగాలి." : "Enter your username or email and password. Tap Continue to get a 6-digit email code. Five wrong attempts pause sign-in for 5 minutes.")}
+                </div>
+                <LoginIdentifier te={guestLanguage==="te"} className="input-field" aria-label={t("usernameOrEmail")} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={t("usernameOrEmail")} value={username} onChange={(e) => { setUsername(e.target.value); setSessionMsg(""); setLoginOtp(""); setLoginOtpSent(false); setLoginReference(""); setAuthError(""); setAuthSuccess(""); }} disabled={lockoutTimer > 0 || authBusy || loginOtpBusy} />
+                {loginOtpSent && <button type="button" className="edit-login-details" disabled={authBusy || loginOtpBusy} onClick={()=>{setLoginOtpSent(false);setLoginOtp("");setLoginReference("");setAuthSuccess("");setAuthError("");setShowPassword(false);}}>{guestLanguage==="te"?"వివరాలు మార్చండి":"Edit sign-in details"}</button>}
+                <div hidden={loginOtpSent} style={{ position: "relative" }}>
+                  <input className="input-field" style={{ paddingRight: "46px" }} type={showPassword ? "text" : "password"} autoComplete="current-password" aria-label={t("password")} placeholder={t("password")} value={password} onChange={(e) => { setPassword(e.target.value); setLoginOtp(""); setLoginOtpSent(false); setLoginReference(""); setAuthError(""); setAuthSuccess(""); }} disabled={lockoutTimer > 0 || authBusy || loginOtpBusy} />
                   <button type="button" aria-label="Toggle password visibility" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                 </div>
                 {!loginOtpSent ? (
-                  <button type="button" onClick={handleSendLoginOtp} disabled={lockoutTimer > 0 || loginOtpBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || loginOtpBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{loginOtpBusy ? t("loginChecking") : `${t("continue")} →`}</button>
+                  <button type="submit" disabled={lockoutTimer > 0 || loginOtpBusy || authBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || loginOtpBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{loginOtpBusy ? t("loginChecking") : `${t("continue")} →`}</button>
                 ) : (
                   <div className="fade-up login-otp-step">
-                    <input className="input-field" style={{ letterSpacing: "7px", fontWeight: "900", textAlign: "center", fontSize: "22px" }} placeholder={t("sixDigitEmailOtp")} maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={loginOtp} onChange={(e) => { setLoginOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }} disabled={lockoutTimer > 0 || authBusy} />
-                    <button type="button" onClick={handleSendLoginOtp} disabled={lockoutTimer > 0 || loginOtpBusy || loginOtpCooldown > 0} style={{ padding: "11px", minHeight: "42px", borderRadius: "12px", border: "1px solid #cbd5e1", fontWeight: "800", fontSize: "13px", cursor: "pointer", background: loginOtpCooldown > 0 ? "#e2e8f0" : "#fff", color: loginOtpCooldown > 0 ? "#64748b" : "#2563eb" }}>{loginOtpBusy ? t("sending") : loginOtpCooldown > 0 ? `${loginOtpCooldown}s` : `${t("resend")} OTP`}</button>
-                    <button type="submit" disabled={lockoutTimer > 0 || authBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || authBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{authBusy ? t("verifying") : t("verifySignIn")}</button>
+                    {loginReference && <div className="mail-reference">
+                      <b>{guestLanguage==="te"?"ఇమెయిల్ గుర్తు":"Email reference"} · {loginReference}</b>
+                      <span>{guestLanguage==="te"?"ఈ గుర్తు ఉన్న కొత్త ఇమెయిల్ కోసం స్పామ్ కూడా చూడండి.":"Find this reference in the latest subject. Check Spam and All Mail too."}</span>
+                    </div>}
+                    <OtpField te={guestLanguage==="te"} placeholder={t("sixDigitEmailOtp")} value={loginOtp} onValue={code=>{setLoginOtp(code);setAuthError("");}} disabled={lockoutTimer>0 || authBusy || loginOtpBusy}/>
+                    <button type="button" onClick={handleSendLoginOtp} disabled={lockoutTimer > 0 || loginOtpBusy || authBusy || loginOtpCooldown > 0} style={{ padding: "11px", minHeight: "42px", borderRadius: "12px", border: "1px solid #cbd5e1", fontWeight: "800", fontSize: "13px", cursor: "pointer", background: loginOtpCooldown > 0 ? "#e2e8f0" : "#fff", color: loginOtpCooldown > 0 ? "#64748b" : "#2563eb" }}>{loginOtpBusy ? t("sending") : loginOtpCooldown > 0 ? `${t("resend")} · ${Math.floor(loginOtpCooldown/60)}:${String(loginOtpCooldown%60).padStart(2,"0")}` : `${t("resend")} OTP`}</button>
+                    <button type="submit" disabled={lockoutTimer > 0 || authBusy || loginOtpBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || authBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{authBusy ? t("verifying") : t("verifySignIn")}</button>
                   </div>
                 )}
                 <div style={{ textAlign: "right" }}><span style={{ fontSize: "13px", color: "#2563eb", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("forgot")}>{t("forgotPassword")}</span></div>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#94a3b8", fontSize: "12px", fontWeight: "700" }}><span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} /> {t("orContinueWith")} <span style={{ flex: 1, height: "1px", background: "#e2e8f0" }} /></div>
-                <div style={{ display: "flex", justifyContent: "center" }}><GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setAuthError("Google Sign-In was cancelled or failed.")} /></div>
+                </>}
+                <button type="button" className="legacy-google" aria-expanded={googleOpen} onClick={()=>{setGoogleOpen(!googleOpen);setSessionMsg("");setAuthError("");setAuthSuccess("");}}>
+                  {googleOpen ? (guestLanguage==="te" ? "ఇమెయిల్‌తో లాగిన్" : "Use email and password instead") : (guestLanguage==="te" ? "ఇప్పటికే Google ఖాతాతో వాడుతున్నారా?" : "Google Sign-In for existing accounts")}
+                </button>
+                {googleOpen && <GoogleOAuthProvider clientId="1081590793376-aiqb1qa5ft0mgn88c110p2ueg1auglcs.apps.googleusercontent.com"><GoogleLogin onSuccess={handleGoogleSuccess} onError={()=>setAuthError("Google sign-in was cancelled or failed.")}/></GoogleOAuthProvider>}
                 <div style={{ textAlign: "center", marginTop: "4px", fontSize: "11.5px", color: "#64748b" }}>{t("byContinuing")} <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", textDecoration: "none", fontWeight: "700" }}>{t("privacyPolicyTerms")}</a></div>
               </form>
             )}
@@ -1967,7 +2045,7 @@ function App() {
               <form onSubmit={verifyOtpAndRegister} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
                 <h3 style={{ color: "#f59e0b", margin: 0 }}>{t("verifyYourEmail")}</h3>
                 <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>{t("enterCodeSentTo")} <b>{email}</b></p>
-                <input className="input-field" style={{ fontSize: "24px", letterSpacing: "8px", textAlign: "center", fontWeight: "900" }} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }} />
+                <OtpField te={guestLanguage==="te"} placeholder="000000" value={otp} onValue={code=>{setOtp(code);setAuthError("");}} disabled={authBusy}/>
                 <button type="submit" disabled={authBusy} style={{ padding: "14px", minHeight: "48px", background: "#10b981", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{authBusy ? t("verifying") : t("verifyCreateAccount")}</button>
                 <span style={{ fontSize: "13px", color: "#ef4444", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("register")}>{t("backEditDetails")}</span>
               </form>
@@ -1987,7 +2065,7 @@ function App() {
               <form onSubmit={handleResetPassword} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
                 <h3 style={{ color: "#ef4444", margin: 0 }}>{t("setNewPassword")}</h3>
                 <p style={{ fontSize: "13px", color: "#64748b", margin: 0 }}>{t("codeSentTo")} <b>{email}</b></p>
-                <input className="input-field" style={{ fontSize: "24px", letterSpacing: "8px", textAlign: "center", fontWeight: "900" }} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => { setOtp(e.target.value.replace(/\D/g, "")); setAuthError(""); }} />
+                <OtpField te={guestLanguage==="te"} placeholder="000000" value={otp} onValue={code=>{setOtp(code);setAuthError("");}} disabled={authBusy}/>
                 <div style={{ position: "relative" }}>
                   <input className="input-field" style={{ paddingRight: "46px" }} autoComplete="new-password" type={showPassword ? "text" : "password"} placeholder={t("enterNewPassword")} value={newPassword} onChange={(e) => { setNewPassword(e.target.value); setAuthError(""); }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
@@ -2008,13 +2086,18 @@ function App() {
   const otherDevicesCount = sessions.filter((s) => !s.isCurrent).length;
   const isGoogleUser = authProvider === "google";
   const exportCount = exportScope === "all" ? allTransactions.length : transactions.length;
-  const isAdminAccount = Boolean(ADMIN_EMAIL && String(userProfile.email || "").trim().toLowerCase() === ADMIN_EMAIL);
+  const isAdminAccount = userProfile.is_admin === true;
 
   return (
     <div className={`app-shell${!animationsEnabled ? " no-anim" : ""}`} data-perf={performanceTier} data-appearance={activeAppearance}>
       {renderToast()}
+      {(welcome || coolInfo) && !isAppLoading && activeTab === "home" && (
+        <Welcome info={coolInfo} te={language === "te"} motion={animationsEnabled} lite={performanceTier === "lite"}
+          getTarget={() => desktopForm ? formRef.current : mobileNavButtonsRef.current[2]}
+          onDone={() => coolInfo ? setCoolInfo(false) : setWelcome(false)} />
+      )}
       {preview && <ReceiptPreview key={[activeAppearance, hideBalance, language].join("-")} transaction={preview}
-        {...{t, language, hideBalance, downloadSingleReceiptJpg, showToast, trackPmFeature}} onClose={() => setPreview(null)}/>}
+        {...{t, language, hideBalance, downloadSingleReceiptJpg, exportStatement, showToast, trackPmFeature}} onClose={() => setPreview(null)}/>}
       {exportingFormat && !preview && <div className="export-progress" role="status">{language === "te" ? "JPG సిద్ధమవుతోంది…" : "Preparing JPG…"}</div>}
       <div className="liquid-bg" aria-hidden="true" />
 
@@ -2073,7 +2156,7 @@ function App() {
         </div>
 
         <div className="navbar-actions">
-          <button type="button" className="navbar-add-button" onClick={focusDesktopEntry}><span>+</span> {t("addEntry")}</button>
+          <button type="button" className="navbar-add-button" ref={formRef} onClick={openQuickAddSheet}><span>+</span> {t("addEntry")}</button>
           <button type="button" className="navbar-language-button" onClick={() => updateLanguagePreference(language === "te" ? "en" : "te")} aria-label={t("switchLanguage")}>
             <span className={`language-choice${language === "en" ? " active" : ""}`}>EN</span><span aria-hidden="true">/</span><span className={`language-choice${language === "te" ? " active" : ""}`}>తె</span>
           </button>
@@ -2081,12 +2164,33 @@ function App() {
           <button type="button" className="navbar-voice-button" onClick={() => setShowVoiceAssistant(true)} aria-label={t("voiceButton")} aria-haspopup="dialog" aria-expanded={showVoiceAssistant} title={t("voiceButton")}><Mic size={16} aria-hidden="true" /><span>{t("voiceButton")}</span></button>
           <button className="navbar-profile-button" onClick={() => openSettings("profile")} aria-label="Open Settings" style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", background: "rgba(255,255,255,0.68)", padding: "4px 10px 4px 4px", borderRadius: "999px", border: "1px solid rgba(148,163,184,0.32)", color: "#334155" }}>
             <div style={{ width: "29px", height: "29px", borderRadius: "50%", background: "linear-gradient(135deg,#f59e0b,#fde047)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "900", color: "#0f172a", fontSize: "14px", textTransform: "uppercase" }}>
-              {userProfile.username ? userProfile.username.charAt(0) : <User size={15} />}
+              {userProfile.username ? Array.from(userProfile.username)[0] : <User size={15} />}
             </div>
             <Settings size={15} />
           </button>
         </div>
       </nav>
+
+      {activeTab === "home" && !reminderBannerDismissed && ["off", "blocked", "https", "unsupported"].includes(pushStatus) && (
+        <aside className="alert-nudge">
+          <BellOff size={19} aria-hidden="true" />
+          <div>
+            <strong>{language === "te" ? "ఈ పరికరంలో అలర్ట్‌లు రావడం లేదు" : "Alerts are off on this device"}</strong>
+            <p>{pushStatus === "off"
+              ? language === "te" ? "రోజువారీ రిమైండర్లు, బడ్జెట్ అలర్ట్‌లు, యాప్ అప్‌డేట్‌లు మిస్ కావచ్చు." : "You may miss daily reminders, budget alerts and app updates."
+              : t("push_" + pushStatus)}</p>
+          </div>
+          <button type="button" onClick={() => openSettings("alerts")}>{language === "te" ? "అలర్ట్‌లు చూడండి" : "Manage alerts"}</button>
+          <button type="button" onClick={dismissReminderBanner} aria-label={t("close")}><X size={16}/></button>
+        </aside>
+      )}
+
+      {!welcome && nightHint && appearanceMode === "auto" && activeAppearance === "midnight" && activeTab === "home" && (
+        <NightHint te={language === "te"} onClose={() => setNightHint(false)} onSettings={() => {
+          openSettings("profile");
+          requestAnimationFrame(() => document.getElementById("appearance-mode")?.focus());
+        }}/>
+      )}
 
       {/* SETTINGS MODAL */}
       {showProfileModal && (
@@ -2102,7 +2206,7 @@ function App() {
               ))}
             </div>
 
-            <div style={{ padding: "18px 20px", overflowY: "auto", flex: 1 }}>
+            <div key={settingsTab} style={{ padding: "18px 20px", overflowY: "auto", flex: 1 }}>
               {settingsTab === "profile" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <div>
@@ -2117,7 +2221,7 @@ function App() {
                   )}
                   <div>
                     <label style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb", marginBottom: "6px", display: "block" }}>{t("displayName")}</label>
-                    <input className="input-field" type="text" value={editName} onChange={(e) => setEditName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && updateProfileName()} />
+                    <input className="input-field" type="text" maxLength={60} value={editName} onChange={(e) => setEditName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && updateProfileName()} />
                   </div>
                   <button onClick={updateProfileName} style={{ padding: "13px", background: "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "12px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}><Check size={18} /> {t("saveName")}</button>
                   {isAdminAccount && <button type="button" className="profile-admin-button" onClick={() => { setShowProfileModal(false); setIsAdminView(true); }}>⚙️ Admin Command Center</button>}
@@ -2133,7 +2237,7 @@ function App() {
                     }}/>
                       {language === "te" ? "ఫోన్‌లో తెరిచిన వెంటనే త్వరిత నమోదు చూపించు" : "Open Quick Add on phone launch"}
                     </label>
-                    <p>{language === "te" ? "మద్దతు ఉన్న ఫోన్లలో PMMS ఐకాన్‌ను నొక్కి పట్టుకుని Quick Add ఎంచుకోండి. సేవ్ చేయడానికి కనెక్షన్ అవసరం." : "On supported phones, long-press the installed PMMS icon and choose Quick Add. Saving needs a connection."}</p>
+                    <SettingHelp summary={language==="te" ? "వెంటనే నమోదు చేయడానికి యాప్ తెరవండి." : "Start on Add Entry for faster recording."}><p>{language === "te" ? "మద్దతు ఉన్న ఫోన్లలో PMMS ఐకాన్‌ను నొక్కి పట్టుకుని Quick Add ఎంచుకోండి. సేవ్ చేయడానికి కనెక్షన్ అవసరం." : "On supported phones, long-press the installed PMMS icon and choose Quick Add. Saving needs a connection."}</p></SettingHelp>
                   </div>
                   <div className="performance-setting motion-setting">
                     <label htmlFor="motion-mode">{t("animations")}</label>
@@ -2146,9 +2250,9 @@ function App() {
                       <button type="button" className={animationsEnabled ? "animation-on-indicator" : ""} aria-label={t("animations")} aria-pressed={animationsEnabled} disabled={reduced}
                         onClick={() => chooseMotion(animationsEnabled ? "off" : "on")}>{animationsEnabled && <span key={motion} className="demo-coin" aria-hidden="true">₹</span>}{animationsEnabled ? "ON" : "OFF"}</button>
                     </div>
-                    <p>{reduced ? (language === "te" ? "పరికరంలో కదలికలు తగ్గించబడ్డాయి" : "Reduced motion is enabled on your device.")
+                    <SettingHelp summary={language==="te" ? "బ్యాటరీ తగ్గితే ఆటో యానిమేషన్లు ఆపుతుంది." : "Auto pauses effects on low battery."}><p>{reduced ? (language === "te" ? "పరికరంలో కదలికలు తగ్గించబడ్డాయి" : "Reduced motion is enabled on your device.")
                       : low && motion === "auto" ? (language === "te" ? "బ్యాటరీ తక్కువగా ఉంది. ఛార్జ్ చేస్తే మళ్లీ మొదలవుతాయి." : "Paused for low battery. Plug in to resume.")
-                      : language === "te" ? "ఆటోలో ఛార్జింగ్ లేకుండా బ్యాటరీ 20% లేదా తక్కువ ఉంటే ఆగుతాయి." : "Auto pauses effects at 20% battery or less while unplugged, when battery data is available."}</p>
+                      : language === "te" ? "ఆటోలో ఛార్జింగ్ లేకుండా బ్యాటరీ 20% లేదా తక్కువ ఉంటే ఆగుతాయి." : "Auto pauses effects at 20% battery or less while unplugged, when battery data is available."}</p></SettingHelp>
                   </div>
                   <div className={`performance-setting${performanceMotionTick ? ` performance-mode-feedback-${performanceMotionTick % 2 ? "a" : "b"}` : ""}`}>
                     <label htmlFor="device-performance-mode">{t("devicePerformance")}</label>
@@ -2157,7 +2261,7 @@ function App() {
                       <option value="smooth">{t("performanceSmooth")}</option>
                       <option value="lite">{t("performanceLite")}</option>
                     </select>
-                    <p className="performance-help">{t("performanceHelp")}</p>
+                    <SettingHelp summary={language==="te" ? "లైట్‌లో బ్లర్ తగ్గుతుంది." : "Lite reduces blur for smoother scrolling."}><p className="performance-help">{t("performanceHelp")}</p></SettingHelp>
                   </div>
                   <div className="appearance-setting">
                     <label htmlFor="appearance-mode">{t("appearance")}</label>
@@ -2168,7 +2272,7 @@ function App() {
                         </option>
                       ))}
                     </select>
-                    <p>{appearanceMode === "auto" ? t("autoAppearanceHint") : `${t("appearanceManualHint")} ${activeAppearance === "sky" ? t("appearanceSky") : t("appearanceMidnight")}`}</p>
+                    <SettingHelp summary={language==="te" ? "సాయంత్రం 6 నుంచి ఉదయం 6 వరకు మిడ్‌నైట్." : "Auto uses Midnight from 6 PM to 6 AM."}><p>{appearanceMode === "auto" ? t("autoAppearanceHint") : `${t("appearanceManualHint")} ${activeAppearance === "sky" ? t("appearanceSky") : t("appearanceMidnight")}`}</p></SettingHelp>
                   </div>
                   <button type="button" className="settings-share-button" onClick={() => setShareLinkOpen(true)}><Share2 size={16} /> {t("shareOrCopyLink")}</button>
 
@@ -2212,7 +2316,10 @@ function App() {
         Get 8 PM daily reminders and budget alerts in English or Telugu.
       </p>
 
-      {pushEnabled ? (
+      <p className="push-state" data-state={pushStatus} role="status">
+        {pushEnabled ? t("pushOn") : t("push_" + pushStatus)}
+      </p>
+      {["https", "unsupported", "blocked", "checking"].includes(pushStatus) ? null : pushEnabled ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <div
             style={{
@@ -2270,10 +2377,10 @@ function App() {
             </button>
           </div>
         </div>
-      ) : isAppInstalled ? (
+      ) : isAppInstalled || isLocalhost ? (
         <button
           disabled={isProcessingPush}
-          onClick={() => setupPushNotifications(false)}
+          onClick={() => setupPushNotifications(true)}
           style={{
             width: "100%",
             padding: "12px",
@@ -2310,54 +2417,36 @@ function App() {
       )}
     </div>
 
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "14px 16px",
-        background: "var(--field)",
-        borderRadius: "15px",
-        border: "1px solid var(--edge)",
-      }}
-    >
-      <div>
-        <p style={{ margin: 0, fontSize: "14px", fontWeight: "800" }}>Offline Email Reports</p>
-        <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "var(--muted)" }}>
-          Receive summary emails when inactive
-        </p>
-      </div>
-      <button
-        onClick={() => toggleEmailDigest(userProfile.email_digest_enabled === false)}
-        style={{
-          padding: "7px 16px",
-          background: userProfile.email_digest_enabled !== false ? "#08754d" : "#475569",
-          color: "white",
-          border: "none",
-          borderRadius: "999px",
-          fontWeight: "800",
-          cursor: "pointer",
-          fontSize: "12px",
-        }}
-      >
-        {userProfile.email_digest_enabled !== false ? "ON" : "OFF"}
-      </button>
-    </div>
+    <section className="mail-guide">
+      <h3><Mail size={17}/>{language === "te" ? "తక్కువ ఇమెయిళ్లు, అవసరమైన సమాచారం" : "Fewer emails, important alerts"}</h3>
+      <SettingHelp summary={language==="te" ? "హెచ్చరికలు ఉంచి పాత కోడ్‌లు తొలగించండి." : "Keep security alerts. Delete expired codes."}><p>{language === "te" ? "వనరుల వినియోగం తగ్గించడానికి మీరు యాప్ వాడనప్పుడు ఖాతా సారాంశాలను పంపడం ఆపాము. మీ లెక్కలు హిస్టరీలో ఉంటాయి." : "To reduce unnecessary email and database work, we’ve stopped sending inactivity summaries. Your records stay in History."}</p>
+      <p>{language === "te" ? "ఖాతా నమోదు, లాగిన్, పాస్‌వర్డ్ మార్పు, పరికరాల నిర్వహణకు కోడ్‌లు పంపుతాము. కొత్త పరికరంలో లాగిన్ లేదా బ్లాక్ చేసిన పరికరం ప్రయత్నం గురించి హెచ్చరిక రావచ్చు." : "We email codes for registration, sign-in, password resets and device changes. We may also warn you about a new sign-in or a blocked device trying to log in."}</p>
+      <p>{language === "te" ? "OTP లేదా UPI PIN ఎవరితోనూ పంచుకోకండి. వాడిన లేదా గడువు ముగిసిన కోడ్‌లను తొలగించవచ్చు. అనుమానాస్పద హెచ్చరికలను పరిశీలించే వరకు ఉంచండి." : "Never share an OTP or UPI PIN. You can delete used or expired code emails. Keep unfamiliar login alerts until you’ve checked your devices."}</p></SettingHelp>
+      <button type="button" onClick={() => openSettings("security")}><Shield size={16}/>{t("devicesSecurity")}</button>
+    </section>
   </div>
 )}
 
               {settingsTab === "security" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+                  <section className="mail-guide">
+                    <h3><Shield size={17}/>{language === "te" ? "మీ ఖాతాను రక్షించుకోండి" : "Protect your account"}</h3>
+                    {addedToday !== null && <strong>{language==="te" ? "ఈ రోజు కొత్త పరికరాలు" : "New devices today"} · {addedToday} / 2</strong>}
+                    <SettingHelp summary={language==="te" ? "రోజుకు రెండు కొత్త పరికరాలు. తెలియని వాటిని బ్లాక్ చేయండి." : "Two new devices per day. Block unfamiliar sessions."}><p>{language==="te" ? "రోజుకు రెండు కొత్త పరికరాలు. అర్ధరాత్రి (IST) పరిమితి రీసెట్ అవుతుంది. ఇతర పరికరాలను ఎప్పుడైనా తొలగించవచ్చు లేదా బ్లాక్ చేయవచ్చు." : "Add up to 2 new browsers or devices per account each day. This resets at midnight IST. You can still remove or block other sessions."}</p>
+                    <p>{language === "te" ? "తెలియని లాగిన్ కనిపిస్తే PMMS నేరుగా తెరిచి పరికరాన్ని బ్లాక్ చేయండి. మీ పాస్‌వర్డ్ మార్చండి. Google ఖాతా అయితే Googleలో భద్రతను తనిఖీ చేయండి." : "If a login looks unfamiliar, open PMMS directly and block that device. Change your password or review your Google account security if you sign in with Google."}</p>
+                    <p>{language === "te" ? "లాగౌట్ ఒక సెషన్‌ను ముగిస్తుంది. బ్లాక్ చేస్తే ఆ పరికరం మళ్లీ లాగిన్ అవ్వకుండా ఆపుతుంది. తాజా కోడ్ మాత్రమే వాడండి. 5 నిమిషాల్లో 3 ప్రయత్నాలు. కోడ్‌ల మధ్య 60 సెకన్లు. పరికర మార్పులకు 15 నిమిషాల్లో గరిష్ఠంగా 3 ఇమెయిళ్లు." : "Remove ends a session. Block also stops that device ID from signing in again. Use the latest code for the selected action. Each code lasts 5 minutes and allows 3 tries. Device changes share a limit of 3 emails in 15 minutes, at least 60 seconds apart."}</p></SettingHelp>
+                  </section>
                   {securityChallenge && (
                     <div className="fade-up" style={{ background: "var(--tint)", border: "2px solid #2563eb", borderRadius: "15px", padding: "15px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                         <span style={{ fontSize: "13px", fontWeight: "800", color: "var(--accent)", display: "flex", alignItems: "center", gap: "6px" }}><Key size={15} /> Email OTP Required</span>
                         <X size={16} color="var(--muted)" style={{ cursor: "pointer" }} onClick={() => { setSecurityChallenge(null); setSecurityOtp(""); }} />
                       </div>
-                      <p style={{ margin: "0 0 10px 0", fontSize: "12px", color: "var(--ink)", lineHeight: "1.5" }}>Action: <b>{SECURITY_ACTION_LABELS[securityChallenge.action]}</b>{securityChallenge.deviceName ? ` (${securityChallenge.deviceName})` : ""}<br />Code sent to <b>{securityChallenge.maskedEmail}</b>.</p>
-                      <input className="input-field" style={{ fontSize: "22px", letterSpacing: "8px", textAlign: "center", fontWeight: "900", marginBottom: "10px" }} placeholder="000000" maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={securityOtp} onChange={(e) => setSecurityOtp(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && confirmSecurityChallenge()} />
+                      <p style={{ margin: "0 0 10px 0", fontSize: "12px", color: "var(--ink)", lineHeight: "1.5" }}>Action: <b>{SECURITY_ACTION_LABELS[securityChallenge.action]}</b>{securityChallenge.deviceName ? ` (${securityChallenge.deviceName})` : ""}<br />Code sent to <b>{securityChallenge.maskedEmail}</b>. {securityChallenge.reference && "Email reference · "+securityChallenge.reference}</p>
+                      <p role="status" className="otp-attempts">{language === "te" ? "మిగిలిన ప్రయత్నాలు" : "Attempts left"} · {securityChallenge.remaining ?? 3}</p>
+                      <OtpField te={language==="te"} placeholder="000000" value={securityOtp} onValue={setSecurityOtp} disabled={securityBusy || securityChallenge.remaining===0} onEnter={confirmSecurityChallenge}/>
                       <div style={{ display: "flex", gap: "8px" }}>
-                        <button disabled={securityBusy} onClick={confirmSecurityChallenge} style={{ flex: 1, padding: "11px", background: "#08754d", color: "white", border: "none", borderRadius: "10px", fontWeight: "800", cursor: "pointer", fontSize: "13px" }}>{securityBusy ? "Checking..." : "Confirm Action"}</button>
+                        <button disabled={securityBusy || securityChallenge.remaining === 0} onClick={confirmSecurityChallenge} style={{ flex: 1, padding: "11px", background: "#08754d", color: "white", border: "none", borderRadius: "10px", fontWeight: "800", cursor: "pointer", fontSize: "13px" }}>{securityBusy ? "Checking..." : "Confirm Action"}</button>
                         <button disabled={securityBusy || securityCooldown > 0} onClick={() => startSecurityAction(securityChallenge.action, securityChallenge.sessionId, securityChallenge.deviceName)} style={{ padding: "11px 12px", background: "var(--field)", color: securityCooldown > 0 ? "var(--muted)" : "var(--accent)", border: "1px solid var(--edge)", borderRadius: "10px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>{securityCooldown > 0 ? `${securityCooldown}s` : "Resend"}</button>
                       </div>
                     </div>
@@ -2365,7 +2454,7 @@ function App() {
 
                   <div style={{ padding: "13px 15px", borderRadius: "14px", background: isGoogleUser ? "var(--tint)" : "var(--ok-bg)", border: `1px solid ${isGoogleUser ? "var(--edge)" : "var(--edge)"}` }}>
                     <div style={{ fontSize: "13px", fontWeight: "800", color: isGoogleUser ? "var(--accent)" : "var(--income)", display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}><Shield size={15} color={isGoogleUser ? "#2563eb" : "#10b981"} />{isGoogleUser ? "Private Google Access" : "Email OTP Protected Account"}</div>
-                    <p style={{ margin: 0, fontSize: "12px", color: "var(--ink)", lineHeight: "1.5" }}>{isGoogleUser ? "This account signs in privately through Google. You can Remove or Block any device below using an instant email code." : "Every sign-in requires your password plus a 6-digit email code. Manage signed-in devices anytime below."}</p>
+                    <p style={{ margin: 0, fontSize: "12px", color: "var(--ink)", lineHeight: "1.5" }}>{isGoogleUser ? "Use Google to sign in and email codes to manage devices." : "Use your password and the latest 6-digit email code."}</p>
                   </div>
 
                   <div>
@@ -2449,24 +2538,29 @@ function App() {
       <div className="container">
         {activeTab === "home" && (
           <div className="fade-up">
+            <VideoStories language={language}/>
             <div className="home-greeting" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
-              <h2 style={{ margin: 0, fontSize: "clamp(1.4rem, 5vw, 1.75rem)", fontWeight: "900" }}>{t("hello")}, <span style={{ color: "#2563eb" }}>{userProfile.username || "User"}</span> 👋</h2>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <div className="greeting-name">
+              <h2 style={{ margin: 0, fontSize: "clamp(1.4rem, 5vw, 1.75rem)", fontWeight: "900" }}><span className="hello-wave">{t("hello")} 👋</span> <bdi title={userProfile.username} style={{ color: "#2563eb" }}>{userProfile.username || "User"}</bdi></h2></div>
+              <div className="daily-actions">
                 <span style={{ fontSize: "12.5px", fontWeight: "800", background: "rgba(255,255,255,0.84)", border: "1px solid rgba(255,255,255,0.96)", padding: "6px 12px", borderRadius: "999px", color: "#0f172a" }}>
                   {t("today")}: <span style={{ color: "#059669" }}>+{fmtMoney(todayIncome)}</span> / <span style={{ color: "#dc2626" }}>-{fmtMoney(todayExpense)}</span>
                 </span>
                 <button type="button" onClick={handleManualSync} disabled={isSyncing} aria-label="Sync records" title="Sync latest records" style={{ display: "inline-grid", placeItems: "center", width: "32px", height: "32px", borderRadius: "50%", border: "1px solid rgba(255,255,255,0.96)", background: "rgba(255,255,255,0.84)", color: "#2563eb", cursor: "pointer" }}>
                   <RefreshCw size={14} className={isSyncing ? "spin-icon" : ""} />
                 </button>
+              <button className="cool-mode" onClick={() => setCoolInfo(true)} title={t("performanceHelp")}>
+                <Leaf size={14}/><Snowflake size={13}/>
+                {performanceTier === "lite" ? (language === "te" ? "కూల్ & లైట్" : "Adaptive Lite") : (language === "te" ? "కూల్ & స్మూత్" : "Cool & Smooth")}
+              </button>
               </div>
             </div>
 
             <div className="action-grid">
               <div className="summary-column">
-            <BalanceHero spendPercent={spendPercent} theme={activeAppearance} {...{t, language, income, expense, pending, balance, fmtMoney, hideBalance, vaultOpen}}
+            <BalanceHero spendPercent={spendPercent} theme={activeAppearance} {...{t, language, income, expense, pending, balance, fmtMoney, hideBalance}}
               onPrivacy={togglePrivacyMode} onVoice={() => setShowVoiceAssistant(true)}
-              onVault={() => setVaultOpen(open => !open)} onPending={viewPendingTransactions}/>
-            {vaultOpen && <CurrencyVault balance={balance} hideBalance={hideBalance} language={language} performanceTier={performanceTier} onTogglePrivacy={togglePrivacyMode}/>}
+              onPending={viewPendingTransactions}/>
 
               <div className="glass-card recent-panel">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
@@ -2474,125 +2568,64 @@ function App() {
                     <h3 style={{ margin: 0, fontSize: "18px" }}>{t("recentActivity")}</h3>
                     <span className="recent-activity-count">{t("homeRecentCount").replace("{shown}", String(Math.min(3, allTransactions.length))).replace("{total}", String(allTransactions.length))}</span>
                   </div>
-                  <button onClick={() => setActiveTab("history")} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "7px 14px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("viewAll")} ({allTransactions.length}) <ArrowRight size={14} /></button>
+                  <button onClick={() => {clearFilters(); setActiveTab("history");}} style={{ background: "#eff6ff", color: "#2563eb", border: "none", borderRadius: "999px", padding: "7px 14px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("viewAll")} ({allTransactions.length}) <ArrowRight size={14} /></button>
                 </div>
                 {allTransactions.length === 0 ? <p style={{ textAlign: "center", padding: "32px 12px", color: "var(--muted)", fontWeight: "600" }}>{t("emptyHistory")}</p> : <div>{recentActivity.slice(0, 3).map(renderTransactionRow)}</div>}
               </div>
               {renderInsightPanel("insights")}
               </div>
-              {desktopForm && <div ref={formRef} className="glass-card desktop-quick-add">
-                <div className="entry-card-header"><h3 style={{ margin: 0, fontSize: "18px" }}>{editingId ? `✏️ ${language === "te" ? "నమోదు సవరించండి" : "Edit Entry"}` : `➕ ${t("addEntry")}`}</h3></div>
-                <QuickAddForm key={quickAddFormVersion} hideBalance={hideBalance} language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={setTitle} amount={amount} onAmountChange={clearEntryMessages} remark={remark} setRemark={setRemark} category={category} setCategory={setCategory} date={date || todayIso} setDate={setDate} type={entryType} setType={setEntryType} paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} balanceLabel={fmtMoney(balance)} onSubmit={handleSubmit} onCancel={cancelEdit} amountInputId="desktop-entry-amount" />
-              </div>}
             </div>
 
             <FeatureGuide language={language} onVoice={() => setShowVoiceAssistant(true)}/>
-           {!pushEnabled && !reminderBannerDismissed && (
-              <div className="reminder-banner" style={{ background: "linear-gradient(135deg, rgba(37,99,235,0.92), rgba(49,46,129,0.95))", borderRadius: "20px", padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", color: "white", flexWrap: "wrap", gap: "10px", border: "1px solid rgba(255,255,255,0.22)" }}>
-                <div className="reminder-banner-copy">
-                  <h3 style={{ margin: "0 0 3px 0", fontSize: "14.5px", display: "flex", alignItems: "center", gap: "8px" }}>
-                    {isAppInstalled ? (
-                      <><Bell size={16} color="#fde047" /> {t("smartReminders")}</>
-                    ) : (
-                      <><Smartphone size={16} color="#fde047" /> {language === "te" ? "Subhams PMMS యాప్ ఇన్‌స్టాల్ చేయండి" : "Install Subhams PMMS App"}</>
-                    )}
-                  </h3>
-                  <p className="reminder-banner-description" style={{ margin: 0, fontSize: "12px", color: "#dbeafe" }}>
-                    {isAppInstalled
-                      ? t("reminderDescription")
-                      : language === "te"
-                        ? "రోజువారీ రిమైండర్లు మరియు బడ్జెట్ అలర్ట్స్ కోసం ముందుగా యాప్‌ను ఇన్‌స్టాల్ చేయండి."
-                        : "Install the app to your device first to enable smart daily reminders & budget alerts."}
-                  </p>
-                </div>
-
-                <div className="reminder-banner-controls" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  {isAppInstalled ? (
-                    <>
-                      <select value={userProfile.preferred_language || "en"} onChange={(e) => updateLanguagePreference(e.target.value)} style={{ padding: "7px 10px", borderRadius: "9px", border: "1px solid rgba(255,255,255,0.3)", fontSize: "12.5px", fontWeight: "700", background: "rgba(0,0,0,0.25)", color: "white" }}>
-                        <option value="en" style={{ color: "black" }}>English</option>
-                        <option value="te" style={{ color: "black" }}>తెలుగు</option>
-                      </select>
-                      <button disabled={isProcessingPush} onClick={() => setupPushNotifications(false)} style={{ background: "white", color: "#1e3a8a", border: "none", padding: "8px 14px", borderRadius: "10px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}>
-                        {isProcessingPush ? "⏳..." : language === "te" ? "అనుమతించు" : "Allow Notify"}
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" onClick={handleInstallApp} style={{ background: "#fde047", color: "#0f172a", border: "none", padding: "8px 15px", borderRadius: "10px", fontWeight: "900", fontSize: "12.5px", cursor: "pointer" }}>
-                      {language === "te" ? "📲 యాప్ ఇన్‌స్టాల్ చేయి" : "📲 Install App"}
-                    </button>
-                  )}
-                </div>
-
-                <button type="button" className="reminder-banner-close" onClick={dismissReminderBanner} aria-label={t("close")} title={t("close")}>
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-
           </div>
+
         )}
 
         {activeTab === "history" && (
-          <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📜 {t("transactionHistory")}</h2>
-              <p style={{ margin: "3px 0 0 0", fontSize: "13px", color: "var(--muted)", fontWeight: "600" }}>{t("recordsShowing").replace("{filtered}", transactions.length).replace("{total}", allTransactions.length)}</p>
-            </div>
-
-            {allTransactions.length > 0 && (
-              <div className="glass-card statement-export-panel">
-                <div className="statement-export-heading">
-                  <div className="statement-export-title"><ImageIcon size={18} /> {t("statementScope")}</div>
-                  <div className="statement-scope-toggle" role="group" aria-label={t("statementScope")}>
-                    <button type="button" aria-pressed={exportScope === "filtered"} onClick={() => setExportScope("filtered")}>{t("filteredRecords")}</button>
-                    <button type="button" aria-pressed={exportScope === "all"} onClick={() => setExportScope("all")}>{t("allRecords")}</button>
-                  </div>
+          <div className="fade-up ledger">
+            <header>
+              <h2>{t("transactionHistory")}</h2>
+              {allTransactions.length > 0 && <button className="ledger-tool" type="button" aria-expanded={statementActionMenuOpen}
+                onClick={() => {setStatementActionMenuOpen(!statementActionMenuOpen); setShowDateFilter(false);}}>
+                <ImageIcon size={16}/>{language === "te" ? "స్టేట్‌మెంట్" : "Statement"}
+              </button>}
+            </header>
+            {statementActionMenuOpen && allTransactions.length > 0 && (
+              <section className="ledger-options" aria-label={t("statementScope")}>
+                <div className="statement-scope-toggle" role="group" aria-label={t("statementScope")}>
+                  <button type="button" aria-pressed={exportScope === "filtered"} onClick={() => setExportScope("filtered")}>{t("filteredRecords")} ({transactions.length})</button>
+                  <button type="button" aria-pressed={exportScope === "all"} onClick={() => setExportScope("all")}>{t("allRecords")} ({allTransactions.length})</button>
                 </div>
-                <div className="statement-action-control">
-                  <button type="button" className="statement-save-button" aria-expanded={statementActionMenuOpen} disabled={exportingFormat !== "" || exportCount === 0} onClick={() => setStatementActionMenuOpen((open) => !open)}>
-                    <ImageIcon size={17} /> {exportingFormat === "jpg" ? t("savingStatementJpg") : t("statementExportActions")}
-                  </button>
-                  {statementActionMenuOpen && (
-                    <div className="statement-action-menu" role="group" aria-label={t("statementExportActions")}>
-                      <button type="button" disabled={exportingFormat !== "" || exportCount === 0} onClick={() => { setStatementActionMenuOpen(false); exportStatement("share"); }}><Share2 size={15} /> {t("shareStatementJpg")}</button>
-                      <button type="button" disabled={exportingFormat !== "" || exportCount === 0} onClick={() => { setStatementActionMenuOpen(false); exportStatement("download"); }}><ImageIcon size={15} /> {t("saveStatementJpg")}</button>
-                    </div>
-                  )}
+                <div className="ledger-actions">
+                  <button disabled={!!exportingFormat || !exportCount} onClick={() => { setStatementActionMenuOpen(false); setPreview({statement:true}); }}><Share2 size={15}/>{t("shareStatementJpg")}</button>
+                  <button disabled={!!exportingFormat || !exportCount} onClick={() => { setStatementActionMenuOpen(false); exportStatement("download"); }}><ImageIcon size={15}/>{t("saveStatementJpg")}</button>
                 </div>
-              </div>
+              </section>
             )}
-
-            <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-              <div style={{ position: "relative" }}>
-                <Search size={18} color="#94a3b8" style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)" }} />
-                <input className="input-field" style={{ paddingLeft: "42px" }} placeholder={t("searchTransactions")} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && applyFilters()} />
-              </div>
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                {[{ id: "All", label: t("all") }, { id: "income", label: `💰 ${t("income")}` }, { id: "expense", label: `💸 ${t("expense")}` }, { id: "pending", label: `⏳ ${t("pending")}` }].map((p) => (
-                  <button key={p.id} className={`pill-btn ${filterType === p.id ? "active" : ""}`} onClick={() => { setFilterType(p.id); applyFilters({ type: p.id }); }}>{p.label}</button>
-                ))}
-                <button onClick={() => setShowDateFilter(!showDateFilter)} style={{ marginLeft: "auto", background: "var(--tint)", color: "var(--accent)", border: "none", borderRadius: "999px", padding: "8px 14px", fontSize: "12px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}>{t("dateCategory")} {showDateFilter ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
-              </div>
-              {showDateFilter && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px", paddingTop: "8px", borderTop: "1px solid rgba(148,163,184,0.25)" }}>
-                  <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("category")}</label>
-                    <select className="input-field" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)}>
-                      <option value="All">{t("allCategories")}</option><option value="Food">{t("food")}</option><option value="Grocery">{t("grocery")}</option><option value="Petrol">{t("petrol")}</option><option value="Recharge">{t("recharge")}</option><option value="Bills">{t("bills")}</option><option value="Salary">{t("salary")}</option><option value="Farm/Work">{t("farmWork")}</option><option value="Health">{t("health")}</option><option value="Other">{t("other")}</option><option value="Investment">Investment</option><option value="Business">Business</option><option value="Travel">Travel</option><option value="Shopping">Shopping</option><option value="Tax">Tax</option><option value="Education">Education</option>
-                    </select>
-                  </div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("fromDate")}</label><input className="input-field" type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", color: "var(--muted)", display: "block", marginBottom: "5px" }}>{t("toDate")}</label><input className="input-field" type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} /></div>
-                </div>
-              )}
-              <div style={{ display: "flex", gap: "10px" }}>
-                <button onClick={() => applyFilters()} style={{ flex: 1, padding: "12px", minHeight: "46px", background: "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "800", cursor: "pointer" }}>{t("applyFilter")}</button>
-                <button onClick={clearFilters} style={{ padding: "12px 18px", minHeight: "46px", background: "#e2e8f0", color: "#334155", border: "none", borderRadius: "11px", fontSize: "14px", fontWeight: "700", cursor: "pointer" }}>{t("reset")}</button>
-              </div>
+            <div className="ledger-search">
+              <label><Search size={18}/><input type="search" aria-label={t("searchTransactions")} placeholder={language === "te" ? "పేరు లేదా మొత్తం వెతకండి" : "Search entries or amounts"} value={searchQuery} onChange={e => setSearchQuery(e.target.value)}/></label>
+              <button className="ledger-tool" aria-label={t("dateCategory")} aria-expanded={showDateFilter}
+                onClick={() => {setShowDateFilter(!showDateFilter); setStatementActionMenuOpen(false);}}>
+                <SlidersHorizontal size={18}/>{[filterCategory !== "All", filterStartDate, filterEndDate].filter(Boolean).length || null}
+              </button>
             </div>
-
-            <div className="glass-card">
+            {showDateFilter && (
+              <section className="ledger-options ledger-dates">
+                <label>{t("category")}<select className="input-field" value={filterCategory} onChange={e => setFilterCategory(e.target.value)}>
+                  <option value="All">{t("allCategories")}</option><option value="Food">{t("food")}</option><option value="Grocery">{t("grocery")}</option><option value="Petrol">{t("petrol")}</option><option value="Recharge">{t("recharge")}</option><option value="Bills">{t("bills")}</option><option value="Salary">{t("salary")}</option><option value="Farm/Work">{t("farmWork")}</option><option value="Health">{t("health")}</option><option value="Other">{t("other")}</option><option value="Investment">Investment</option><option value="Business">Business</option><option value="Travel">Travel</option><option value="Shopping">Shopping</option><option value="Tax">Tax</option><option value="Education">Education</option>
+                </select></label>
+                <label>{t("fromDate")}<input className="input-field" type="date" max={filterEndDate} value={filterStartDate} onChange={e => setFilterStartDate(e.target.value)}/></label>
+                <label>{t("toDate")}<input className="input-field" type="date" min={filterStartDate} value={filterEndDate} onChange={e => setFilterEndDate(e.target.value)}/></label>
+              </section>
+            )}
+            <div className="ledger-kinds">
+              {["All", "income", "expense", "pending"].map(kind =>
+                <button key={kind} aria-pressed={filterType === kind} onClick={() => setFilterType(kind)}>{t(kind.toLowerCase())}</button>)}
+            </div>
+            <div className="glass-card ledger-list">
+              {(searchQuery || filterType !== "All" || filterCategory !== "All" || filterStartDate || filterEndDate) &&
+                <button className="ledger-reset" onClick={clearFilters}>{t("reset")}</button>}
+              {filterStartDate && filterStartDate === filterEndDate && <span className="history-day">{formatDate(filterStartDate)}</span>}
               <p className="history-live-count">{t("historyCount").replace("{shown}", String(Math.min(visibleHistoryCount, transactions.length))).replace("{total}", String(transactions.length))}</p>
               <div className="scrollable-history">
                 {transactions.length === 0 ? <p style={{ color: "var(--muted)", textAlign: "center", padding: "30px 0" }}>{t("noTransactions")}</p> : transactions.slice(0, visibleHistoryCount).map(renderTransactionRow)}
@@ -2615,6 +2648,15 @@ function App() {
         {activeTab === "analytics" && (
           <div className="fade-up" style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             <h2 style={{ margin: 0, fontSize: "23px", fontWeight: "900" }}>📊 {t("financialAnalytics")}</h2>
+            <ActivityCalendar records={allTransactions} language={language} today={todayIso} fmtMoney={fmtMoney}
+              onDay={day => {
+                clearFilters();
+                setFilterStartDate(day);
+                setFilterEndDate(day);
+                setStatementActionMenuOpen(false);
+                setActiveTab("history");
+                window.scrollTo({top:0});
+              }}/>
             {renderInsightPanel("smartSummary")}
             <React.Suspense fallback={<p role="status">{t("loadingSecureData")}</p>}>
               <AnalyticsCharts {...{pieData, monthlyChartData, t, hideBalance}} animate={animationsEnabled && performanceTier === "smooth"} />
@@ -2665,7 +2707,7 @@ function App() {
         <div className="app-footer-label"><Code size={15} /> {t("personalMoneyManagementSystem")}</div>
         <div className="app-footer-author-block">
           <p className="app-footer-intro">{t("designedAndEngineeredBy")}</p>
-          <h3 className="app-footer-author">Venkata Pavan Kumar Amarthaluri</h3>
+          <h3 className="app-footer-author">Subhams Networks</h3>
         </div>
         <div className="app-footer-links">
           <a className="app-footer-link hub" href="https://hub.subhamsnetworks.in/" target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Subhams Hub</a>
@@ -2692,11 +2734,11 @@ function App() {
   busy={isSavingTx}
 />
 
-      <QuickAddSheet open={showQuickAddSheet} formVersion={quickAddFormVersion} hideBalance={hideBalance} amount={amount} onClose={closeQuickAddSheet} language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={(value) => { setTitle(value); setTxSuccessMsg(""); }} onAmountChange={clearEntryMessages} remark={remark} setRemark={(value) => { setRemark(value); setTxSuccessMsg(""); }} category={category} setCategory={(value) => { setCategory(value); setTxSuccessMsg(""); }} date={date || todayIso} setDate={(value) => { setDate(value); setTxSuccessMsg(""); }} type={entryType} setType={(value) => { setEntryType(value); setTxSuccessMsg(""); }} paymentMethod={paymentMethod} setPaymentMethod={(value) => { setPaymentMethod(value); setTxSuccessMsg(""); }} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} balanceLabel={fmtMoney(balance)} onSubmit={handleSubmit} onCancel={cancelEdit} />
+      <QuickAddSheet desktop={desktopForm} open={showQuickAddSheet} formVersion={quickAddFormVersion} hideBalance={hideBalance} amount={amount} onClose={closeQuickAddSheet} language={language} recentEntries={recentQuickEntries} onSelectRepeat={selectQuickRepeat} title={title} setTitle={(value) => { setTitle(value); setTxSuccessMsg(""); }} onAmountChange={clearEntryMessages} remark={remark} setRemark={(value) => { setRemark(value); setTxSuccessMsg(""); }} category={category} setCategory={(value) => { setCategory(value); setTxSuccessMsg(""); }} date={date || todayIso} setDate={(value) => { setDate(value); setTxSuccessMsg(""); }} type={entryType} setType={(value) => { setEntryType(value); setTxSuccessMsg(""); }} paymentMethod={paymentMethod} setPaymentMethod={(value) => { setPaymentMethod(value); setTxSuccessMsg(""); }} editing={!!editingId} busy={isSavingTx} error={txErrorMsg} success={txSuccessMsg} balanceLabel={fmtMoney(balance)} onSubmit={handleSubmit} onCancel={cancelEdit} />
 
       <nav
         ref={mobileNavRef}
-        className="mobile-bottom-nav"
+        className="mobile-bottom-nav" aria-label={language==="te"?"ప్రధాన మెనూ":"Main navigation"}
         onPointerDown={handleDockPointerDown}
         onPointerMove={handleDockPointerMove}
         onPointerUp={handleDockPointerUp}

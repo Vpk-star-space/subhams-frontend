@@ -56,7 +56,7 @@ beforeEach(() => {
 
   ctx = {
     beginPath: jest.fn(), closePath: jest.fn(), moveTo: jest.fn(), lineTo: jest.fn(),
-    quadraticCurveTo: jest.fn(), fill: jest.fn(), fillRect: jest.fn(), drawImage: jest.fn(),
+    quadraticCurveTo: jest.fn(), stroke:jest.fn(), fill: jest.fn(), fillRect: jest.fn(), drawImage: jest.fn(),
     fillText: jest.fn(), createLinearGradient: () => ({addColorStop: jest.fn()}),
     measureText: text => ({width: String(text).length * 13}),
   };
@@ -182,4 +182,24 @@ it("tracks only successful deliveries and uses the settlement date in the receip
   await exporter.downloadSingleReceiptJpg(transaction, "share");
   expect(trackPmFeature).toHaveBeenCalledTimes(1);
   expect(trackPmFeature).toHaveBeenCalledWith("jpg_receipt_downloaded");
+});
+
+it("keeps the payment label and exports a valid preview if cross-origin artwork fails",async()=>{
+  Object.defineProperty(HTMLImageElement.prototype,"decode",{configurable:true,value:async function(){
+    if(this.src.includes("/upi/")) throw new Error("unavailable");
+  }});
+  const {exporter,transaction}=makeExporter();
+  const preview=await exporter.downloadSingleReceiptJpg(transaction,"preview");
+  expect(preview.blob.type).toBe("image/jpeg");
+  expect(ctx.drawImage.mock.calls[0][0].crossOrigin).toBe("anonymous");
+  expect(ctx.fillText.mock.calls.map(([label])=>label)).toContain("PhonePe · UPI");
+});
+
+it("includes the IST creation time even on a backdated receipt", async()=>{
+  const {exporter,transaction}=makeExporter({language:"en"});
+  transaction.created_at="2026-12-13T18:45:00Z";
+  await exporter.downloadSingleReceiptJpg(transaction,"preview");
+  const labels=ctx.fillText.mock.calls.map(([value])=>value);
+  expect(labels).toContain(transaction.date);
+  expect(labels).toContainEqual(expect.stringMatching(/12:15\s*am IST/i));
 });

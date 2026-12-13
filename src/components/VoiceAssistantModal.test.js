@@ -100,11 +100,11 @@ describe("VoiceAssistantModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
 
     expect(screen.getByText("About Subhams PMMS")).toBeInTheDocument();
-    expect(screen.getByText("Venkata Pavan Kumar Amarthaluri")).toBeInTheDocument();
+    expect(screen.getByText("Subhams Networks")).toBeInTheDocument();
     expect(window.speechSynthesis.speak).toHaveBeenCalledWith(
       expect.objectContaining({
         lang: "en-IN",
-        text: expect.stringContaining("Venkata Pavan Kumar Amarthaluri"),
+        text: expect.stringContaining("Subhams Networks"),
       }),
     );
   });

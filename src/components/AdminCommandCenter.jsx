@@ -54,6 +54,7 @@ export default function AdminCommandCenter({ token, onBack }) {
 
   const [usersList, setUsersList] = useState([]);
   const [blockedEmails, setBlockedEmails] = useState([]);
+  const [accountFilter, setAccountFilter] = useState("all");
   const [userSearch, setUserSearch] = useState("");
   const [manualBlockEmail, setManualBlockEmail] = useState("");
   const [manualBlockReason, setManualBlockReason] = useState("");
@@ -137,6 +138,16 @@ export default function AdminCommandCenter({ token, onBack }) {
   useEffect(() => {
     fetchAdminData();
   }, [fetchAdminData]);
+
+  const adoption = useMemo(() => {
+    const counts = { auto: 0, sky: 0, midnight: 0, unknown: 0, on: 0, off: 0 };
+    for (const user of usersList) {
+      const mode = user.appearance_mode;
+      counts[["auto", "sky", "midnight"].includes(mode) ? mode : "unknown"]++;
+      counts[user.has_notifications ? "on" : "off"]++;
+    }
+    return counts;
+  }, [usersList]);
 
   // Derived PM stats
   const langCounts = useMemo(() => {
@@ -319,15 +330,21 @@ export default function AdminCommandCenter({ token, onBack }) {
   };
 
   const filteredUsersList = useMemo(() => {
-    if (!userSearch.trim()) return usersList;
-    const q = userSearch.toLowerCase();
-    return usersList.filter(
+    const selected = usersList.filter(u => {
+      if (accountFilter === "on") return u.has_notifications;
+      if (accountFilter === "off") return !u.has_notifications;
+      if (accountFilter === "recent") return u.recently_active && !u.is_blocked;
+      return true;
+    });
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return selected;
+    return selected.filter(
       (u) =>
         (u.username && u.username.toLowerCase().includes(q)) ||
         (u.login_username && u.login_username.toLowerCase().includes(q)) ||
         (u.email && u.email.toLowerCase().includes(q))
     );
-  }, [usersList, userSearch]);
+  }, [usersList, userSearch, accountFilter]);
 
   const filteredBroadcastUsers = useMemo(() => {
     const q = broadcastUserSearch.trim().toLowerCase();
@@ -445,6 +462,25 @@ export default function AdminCommandCenter({ token, onBack }) {
         {!usersAvailable && !refreshing && " · User list unavailable"}
       </p>
       {/* ==================== TAB 1: PM OVERVIEW ==================== */}
+      {usersAvailable && ["overview", "security"].includes(activeTab) && (
+        <section className="admin-adoption" aria-label="Appearance and push subscriptions">
+          <div>
+            <h3>Appearance</h3>
+            <p>Last mode reported per account</p>
+            <dl>{[["Auto", "auto"], ["Sky", "sky"], ["Midnight", "midnight"], ["Unreported", "unknown"]].map(([label, key]) =>
+              <div key={key}><dt>{label}</dt><dd>{adoption[key]}</dd></div>)}</dl>
+          </div>
+          <div>
+            <h3>Push notifications</h3>
+            <p>On means at least one saved subscription. Muted devices count.</p>
+            <dl>
+              <div><dt>On</dt><dd>{adoption.on}</dd></div>
+              <div><dt>Off</dt><dd>{adoption.off}</dd></div>
+            </dl>
+          </div>
+        </section>
+      )}
+
       {activeTab === "overview" && statsAt && (
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 164px), 1fr))", gap: "12px" }}>
@@ -627,10 +663,16 @@ export default function AdminCommandCenter({ token, onBack }) {
                   <UserCheck size={20} color="#10b981" /> Accounts &amp; Logged-In Devices ({filteredUsersList.length})
                 </h2>
                 <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                  Inspect how many devices are active per account and force-logout or block suspicious emails immediately.
+                  Active means a signed-in device contacted the server in the past 15 minutes. Push shows saved subscriptions.
                 </p>
               </div>
-              <div style={{ position: "relative", minWidth: "240px" }}>
+              <select aria-label="Filter accounts" className="account-filter" value={accountFilter} onChange={e => setAccountFilter(e.target.value)}>
+                <option value="all">All accounts</option>
+                <option value="on">Push on</option>
+                <option value="off">Push off</option>
+                <option value="recent">Active in last 15 min</option>
+              </select>
+              <div style={{ position: "relative", minWidth: "min(240px, 100%)" }}>
                 <Search size={16} color="#94a3b8" style={{ position: "absolute", top: "11px", left: "12px" }} />
                 <input
                   type="text"
@@ -643,13 +685,14 @@ export default function AdminCommandCenter({ token, onBack }) {
             </div>
 
             <div style={{ overflowX: "auto", maxHeight: "380px", overflowY: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", textAlign: "left" }}>
+              <table className="account-list" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px", textAlign: "left" }}>
                 <thead>
-                  <tr style={{ background: "var(--field)", color: "var(--muted)", borderBottom: "2px solid #e2e8f0" }}>
+                  <tr style={{ background: "var(--field)", color: "var(--muted)", borderBottom: "2px solid var(--edge)" }}>
                     <th style={{ padding: "10px" }}>User</th>
                     <th style={{ padding: "10px" }}>Email</th>
                     <th style={{ padding: "10px" }}>Devices</th>
                     <th style={{ padding: "10px" }}>Lang</th>
+                    <th style={{ padding: "10px" }}>Theme / Push</th>
                     <th style={{ padding: "10px" }}>Last Active</th>
                     <th style={{ padding: "10px" }}>Status</th>
                     <th style={{ padding: "10px", textAlign: "right" }}>Security Actions</th>
@@ -657,7 +700,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                 </thead>
                 <tbody>
                   {filteredUsersList.map((u) => (
-                    <tr key={u.id} style={{ borderBottom: "1px solid var(--edge)", background: u.is_blocked ? "#fef2f2" : "white" }}>
+                    <tr key={u.id} style={{ borderBottom: "1px solid var(--edge)", background: u.is_blocked ? "var(--admin-warning)" : "var(--surface)" }}>
                       <td style={{ padding: "10px" }}>
                         <div style={{ fontWeight: 800 }}>{u.username}</div>
                         <div style={{ fontSize: "11px", color: "var(--muted)" }}>@{u.login_username} • {u.auth_provider}</div>
@@ -669,20 +712,26 @@ export default function AdminCommandCenter({ token, onBack }) {
                           style={{
                             display: "inline-flex", alignItems: "center", gap: "5px", padding: "3px 9px",
                             borderRadius: "999px", fontWeight: 800, fontSize: "12px",
-                            background: u.active_devices >= 3 ? "#fef3c7" : u.active_devices > 0 ? "#eff6ff" : "#f1f5f9",
-                            color: u.active_devices >= 3 ? "#b45309" : u.active_devices > 0 ? "#1d4ed8" : "#64748b",
+                            background: "var(--tint)",
+                            color: u.active_devices > 0 ? "var(--accent)" : "var(--muted)",
                           }}
                         >
                           <Smartphone size={13} /> {u.active_devices || 0}
                         </span>
                       </td>
                       <td style={{ padding: "10px", fontWeight: 700, textTransform: "uppercase" }}>{u.preferred_language || "en"}</td>
+                      <td style={{ padding: "10px", textTransform: "capitalize" }}>
+                        {u.appearance_mode || "Unreported"}
+                        <div className="account-push" data-enabled={!!u.has_notifications}>{u.has_notifications ? (u.silent_mode ? "On · muted" : "On") : "Off"}</div>
+                      </td>
                       <td style={{ padding: "10px", color: "var(--muted)" }}>{formatRelative(u.last_active)}</td>
                       <td style={{ padding: "10px" }}>
                         {u.is_blocked ? (
-                          <span style={{ color: "#dc2626", fontWeight: 800 }}>🚫 Blocked</span>
+                          <span style={{ color: "var(--expense)", fontWeight: 800 }}>🚫 Blocked</span>
                         ) : (
-                          <span style={{ color: "#059669", fontWeight: 800 }}>● Active</span>
+                          <span style={{ color: u.recently_active ? "var(--income)" : "var(--muted)", fontWeight: 800 }}>
+                            {u.recently_active ? "● Active" : u.active_devices ? "Idle" : "Signed out"}
+                          </span>
                         )}
                       </td>
                       <td style={{ padding: "10px", textAlign: "right", whiteSpace: "nowrap" }}>
@@ -735,7 +784,7 @@ export default function AdminCommandCenter({ token, onBack }) {
 
           {/* BLOCKED EMAILS REGISTRY */}
           <div style={cardStyle}>
-            <h3 style={{ margin: "0 0 6px 0", fontSize: "17px", color: "#991b1b", display: "flex", alignItems: "center", gap: "8px" }}>
+            <h3 style={{ margin: "0 0 6px 0", fontSize: "17px", color: "var(--expense)", display: "flex", alignItems: "center", gap: "8px" }}>
               <Ban size={19} /> Blocked Emails Security List ({blockedEmails.length})
             </h3>
             <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "var(--muted)" }}>
@@ -772,10 +821,10 @@ export default function AdminCommandCenter({ token, onBack }) {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {blockedEmails.map((b) => (
-                  <div key={b.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", padding: "11px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "11px", flexWrap: "wrap" }}>
+                  <div key={b.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", padding: "11px 14px", background: "var(--admin-warning)", border: "1px solid var(--edge)", borderRadius: "11px", flexWrap: "wrap" }}>
                     <div>
-                      <div style={{ fontWeight: 800, color: "#991b1b", fontSize: "13.5px" }}>{b.email}</div>
-                      <div style={{ fontSize: "12px", color: "#7f1d1d" }}>
+                      <div style={{ fontWeight: 800, color: "var(--expense)", fontSize: "13.5px" }}>{b.email}</div>
+                      <div style={{ fontSize: "12px", color: "var(--ink)" }}>
                         {b.reason || "Security block"} • Blocked {formatRelative(b.blocked_at)}
                       </div>
                     </div>
