@@ -1,0 +1,4 @@
+Contact: https://subhamsnetworks.in/#contact
+Expires: 2027-12-31T23:59:00.000Z
+Preferred-Languages: en, te
+Canonical: https://pmms.subhamsnetworks.in/.well-known/security.txt
