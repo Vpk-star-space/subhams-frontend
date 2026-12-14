@@ -93,3 +93,11 @@ test("music follows video playback and releases the audio context",()=>{
     expect(audio.close).toHaveBeenCalledTimes(1);
   } finally {window.AudioContext=old;}
 });
+
+test("guest demo opens directly and can be skipped",()=>{
+  render(<VideoStories language="en" demo/>);
+  fireEvent.click(screen.getByRole("button",{name:/Watch a 30-second demo/}));
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("Add an expense");
+  fireEvent.click(screen.getByRole("button",{name:"Skip"}));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

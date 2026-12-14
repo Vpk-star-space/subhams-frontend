@@ -203,3 +203,12 @@ it("includes the IST creation time even on a backdated receipt", async()=>{
   expect(labels).toContain(transaction.date);
   expect(labels).toContainEqual(expect.stringMatching(/12:15\s*am IST/i));
 });
+
+it("shares a PDF statement with the correct file type",async()=>{
+  const share=jest.fn().mockResolvedValue();
+  installNavigatorMethod("share",share);
+  installNavigatorMethod("canShare",()=>true);
+  const blob=new Blob(["%PDF"],{type:"application/pdf"});
+  expect(await deliverJpgBlob({blob,fileName:"statement.pdf",action:"share"})).toBe("shared");
+  expect(share.mock.calls[0][0].files[0].type).toBe("application/pdf");
+});

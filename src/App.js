@@ -22,6 +22,7 @@ import VoiceAssistantModal from "./components/VoiceAssistantModal";
 import "./App.css";
 import "./Workspace.css";
 import BalanceHero from "./components/BalanceHero";
+import { deviceAlerts, rememberAlerts } from "./utils/deviceAlerts";
 import ReceiptPreview from "./components/ReceiptPreview";
 import { API, PUBLIC_VAPID_KEY } from "./config/api";
 import { categoryEmoji, toISTDateKey, translate, translateCategory } from "./utils/i18n";
@@ -288,7 +289,7 @@ function App() {
   const [settingsTab, setSettingsTab] = useState("profile");
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [googleOpen,setGoogleOpen] = useState(false);
+  const [googleUnavailable,setGoogleUnavailable] = useState(false);
   const [coolInfo,setCoolInfo] = useState(false);
   const [showLoginGuide, setShowLoginGuide] = useState(false);
   const [desktopForm, setDesktopForm] = useState(() => window.innerWidth > 768);
@@ -499,13 +500,19 @@ function App() {
     setIsProcessingPush(false);
   };
 
-  const disablePushNotifications = async () => {
+  const disablePushNotifications = async (signingOut=false) => {
+    if(!signingOut) rememberAlerts(userProfile.id,false);
     setIsProcessingPush(true);
     if ("serviceWorker" in navigator && "PushManager" in window) {
       try {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager?.getSubscription();
         if (sub) {
+          if(signingOut && !pushEnabled) {
+            const status=await authFetch("/notifications/subscription-status",{method:"POST",body:JSON.stringify({endpoint:sub.endpoint})});
+            if(!status.data?.enabled) { setIsProcessingPush(false); return; }
+            rememberAlerts(userProfile.id,true);
+          }
           const result = await authFetch("/notifications/subscribe", {
             method: "DELETE", body: JSON.stringify({ endpoint: sub.endpoint }),
           });
@@ -513,7 +520,7 @@ function App() {
           await sub.unsubscribe();
         }
         setPushEnabled(false);
-        showToast("🔕 Smart notifications turned off.", "info");
+        if(!signingOut) showToast("🔕 Smart notifications turned off.", "info");
       } catch {
         showToast(DEVICE_ERROR_MSG, "error");
       }
@@ -767,7 +774,10 @@ function App() {
   const [loginOtpBusy, setLoginOtpBusy] = useState(false);
   const [loginOtpCooldown, setLoginOtpCooldown] = useState(0);
 
-  const [addedToday,setAddedToday] = useState(null);
+  const [sessionLimit,setSessionLimit] = useState(2);
+  const [waitingForCode,setWaitingForCode] = useState("");
+  const loginWait = loginOtpCooldown>0 && waitingForCode===username.trim().toLowerCase() && !!waitingForCode;
+  const resendClock = Math.floor(loginOtpCooldown/60)+":"+String(loginOtpCooldown%60).padStart(2,"0");
   const [sessions, setSessions] = useState([]);
   const [blockedDevices, setBlockedDevices] = useState([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -886,7 +896,7 @@ function App() {
     return rem > 0 ? rem : 0;
   });
 
-  const switchAuthMode = (nextMode) => { setGoogleOpen(false); setSessionMsg(""); setAuthMode(nextMode); setAuthError(""); setAuthSuccess(""); setShowPassword(false); };
+  const switchAuthMode = (nextMode) => { setLoginOtpSent(false); setLoginOtp(""); setLoginReference(""); setSessionMsg(""); setAuthMode(nextMode); setAuthError(""); setAuthSuccess(""); setShowPassword(false); };
 
   useEffect(() => {
     if (lockoutTimer <= 0) return;
@@ -919,7 +929,13 @@ function App() {
   // =====================================================================
   // 🔐 SESSION, AUTH FETCH & PM TELEMETRY
   // =====================================================================
+  const clearSignInFields = useCallback(()=>{
+    setPassword(""); setShowPassword(false); setNewPassword(""); setUsername(""); setEmail("");
+    setWaitingForCode(""); setLoginOtpCooldown(0);
+    setOtp(""); setSecurityOtp(""); setLoginOtp(""); setLoginOtpSent(false); setLoginReference("");
+  },[]);
   const forceLocalLogout = useCallback((notice = "") => {
+    clearSignInFields();
     localStorage.removeItem("token");
     localStorage.removeItem("refreshToken");
     localStorage.removeItem("pmms_user");
@@ -927,15 +943,16 @@ function App() {
     tokenRef.current = null;
     refreshTokenRef.current = null;
     setShowQuickAddSheet(false); setEditingId(null); setTitle(""); setRemark(""); setAmount(""); setPaymentMethod("cash");
-    setPushEnabled(false); setToken(null); setRefreshToken(null); setUserProfile(DEFAULT_PROFILE);
+    setPushStatus("checking"); setPushEnabled(false); setToken(null); setRefreshToken(null); setUserProfile(DEFAULT_PROFILE);
     setPreview(null); setActivityTimes({}); setSearchQuery(""); setFilterType("All"); setFilterCategory("All"); setFilterStartDate(""); setFilterEndDate(""); setAllTransactions([]); setRawMonthlyData([]); setInsights(null);
     setSessions([]); setBlockedDevices([]); setSecurityChallenge(null);
     setShowProfileModal(false); setIsAdminView(false); setIsAppLocked(false); setServerOffline(false);
     setExpiryWarning(""); setAuthError(""); setAuthSuccess(""); setLoginOtp(""); setLoginOtpSent(false); setLoginReference("");
     setAuthMode("login"); setSessionMsg(notice);
-  }, []);
+  }, [clearSignInFields]);
 
   const completeLoginSession = useCallback((data, fallbackUsername = "", provider = "email") => {
+    clearSignInFields();
     localStorage.setItem("token", data.accessToken);
     localStorage.setItem("refreshToken", data.refreshToken);
     sessionVersion.current++;
@@ -947,6 +964,7 @@ function App() {
       username: data.user?.display_name || data.user?.username || fallbackUsername || "User",
       login_username: data.user?.login_username || "",
       email: data.user?.email || "",
+      id: data.user?.id,
       is_admin: data.user?.is_admin === true,
       auth_provider: resolvedProvider,
       preferred_language: data.user?.preferred_language || guestLanguageRef.current || "en",
@@ -957,8 +975,11 @@ function App() {
     setAuthProvider(resolvedProvider);
     setAuthError(""); setAuthSuccess(""); setSessionMsg(""); setServerOffline(false);
     setToken(data.accessToken); setRefreshToken(data.refreshToken);
+    if (data.sessionReplaced) showToast(profileData.preferred_language==="te"
+      ? "ఎక్కువ కాలంగా వాడని పరికరం నుంచి లాగౌట్ అయ్యారు."
+      : "Signed in here. Your least recently used device was signed out.", "info");
     if (localStorage.getItem("subhams_app_lock") === "true") setIsAppLocked(true);
-  }, []);
+  }, [clearSignInFields, showToast]);
 
   const refreshAuthToken = useCallback(async () => {
     const rt = refreshTokenRef.current;
@@ -1047,32 +1068,40 @@ function App() {
   useEffect(() => {
     if (!token || isProcessingPush) return;
     let current = true;
+    let busy=false;
     const check = async () => {
-      let status = "off";
+      if(busy) return;
+      busy=true;
+      let status="unknown";
       try {
-        if (!window.isSecureContext) status = "https";
-        else if (!("Notification" in window && "serviceWorker" in navigator && "PushManager" in window)) status = "unsupported";
-        else if (Notification.permission === "denied") status = "blocked";
-        else if (Notification.permission === "granted") {
-          const reg = await navigator.serviceWorker.getRegistration();
-          const sub = await reg?.pushManager?.getSubscription();
-          if (sub && current) {
-            const result = await authFetch("/notifications/subscription-status", {
-              method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }),
-            });
-            status = !result.ok ? "unknown" : result.data.enabled ? "on" : "off";
-          }
-        }
-      } catch { status = "unknown"; }
+        status=await deviceAlerts(userProfile.id,authFetch,()=>urlBase64ToUint8Array(PUBLIC_VAPID_KEY),()=>current);
+      } catch { /* A temporary failure is not an opt-out. */ }
+      busy=false;
       if (current) {
         setPushStatus(status);
         setPushEnabled(status === "on");
       }
     };
     check();
-    window.addEventListener("focus", check);
-    return () => { current = false; window.removeEventListener("focus", check); };
-  }, [token, authFetch, isProcessingPush]);
+    // Revocation must also reach devices with notification permission turned off.
+    let checkingSession=false;
+    const resume=async()=>{
+      if (document.hidden || checkingSession || !current) return;
+      checkingSession=true;
+      try {
+        const result=await authFetch("/auth/session");
+        if(current && result.ok) await check();
+      } catch { /* Network outages do not invalidate a session. */ }
+      finally { checkingSession=false; }
+    };
+    window.addEventListener("focus",resume);
+    document.addEventListener("visibilitychange",resume);
+    return () => {
+      current=false;
+      window.removeEventListener("focus",resume);
+      document.removeEventListener("visibilitychange",resume);
+    };
+  }, [token, authFetch, isProcessingPush,userProfile.id]);
 
   // =====================================================================
   // 🔒 BIOMETRIC LOCK
@@ -1112,28 +1141,37 @@ function App() {
   // =====================================================================
   const showGoogleSignIn = () => {
     switchAuthMode("login");
-    setLoginOtpSent(false); setLoginReference(""); setLoginOtp(""); setPassword(""); setGoogleOpen(true);
+    setLoginOtpSent(false); setLoginReference(""); setLoginOtp(""); setPassword("");
     setSessionMsg(guestLanguage==="te" ? "ఈ ఇమెయిల్ Googleతో నమోదైంది. Googleతో లాగిన్ అవ్వండి. కోడ్ పంపలేదు." : "This email is registered with Google. Use Google Sign-In below. No email code was sent.");
   };
   const handleSendLoginOtp = async () => {
-    if (loginOtpBusy || authBusy || (loginOtpSent && loginOtpCooldown > 0)) return;
+    if (loginOtpBusy || authBusy || loginWait || (loginOtpSent && loginOtpCooldown > 0)) return;
     setAuthError(""); setAuthSuccess("");
     if (lockoutTimer > 0) return setAuthError("Account temporarily locked. Wait for the countdown or reset your password.");
     if (!username.trim() || !password) return setAuthError("Enter your valid Username/Email and Password first, then tap Continue.");
     setLoginOtpBusy(true);
     try {
-      const res = await fetch(`${API}/auth/login-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username.trim(), password, deviceId: deviceIdRef.current }) });
+      const res = await fetch(`${API}/auth/login-otp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username.trim(), password, language:guestLanguage, deviceId: deviceIdRef.current }) });
       const data = (res.headers.get("content-type") || "").includes("application/json") ? await res.json().catch(() => ({})) : {};
       if (res.status === 404) return setAuthError("Backend route /api/auth/login-otp was not found (404).");
       if (res.status === 403 && data.code === "DEVICE_BLOCKED") return setAuthError(`🚫 ${data.error || "This device was blocked by the account owner."}`);
       if (res.ok && data.maskedEmail) {
         setLoginReference(data.reference || "");
-        setLoginOtp(""); setLoginOtpSent(true); setLoginOtpCooldown(data.retryAfter || 60);
+        setWaitingForCode(""); setLoginOtp(""); setLoginOtpSent(true); setLoginOtpCooldown(data.retryAfter || 60);
         setAuthSuccess(`📧 6-digit OTP sent to ${data.maskedEmail || "your registered email"}. Enter it below to sign in.`);
       } else {
         if (data.code === "GOOGLE_SIGN_IN") return showGoogleSignIn();
         if (data.code === "PASSWORD_PAUSED") return triggerLockout(data.retryAfter);
-        if (data.retryAfter) { setLoginOtpSent(data.usable !== false); setLoginOtpCooldown(data.retryAfter); }
+        if (data.retryAfter) {
+          setLoginOtpSent(data.usable !== false);
+          setLoginOtpCooldown(data.retryAfter);
+          setWaitingForCode(data.usable===false ? username.trim().toLowerCase() : "");
+          if (data.usable===false) {
+            setLoginReference(""); setLoginOtp("");
+            setAuthError(guestLanguage==="te"?"కొత్త కోడ్ కోసం టైమర్ ముగిసే వరకు వేచి ఉండండి.":"Wait for the timer, then request a new code.");
+            return;
+          }
+        }
         setAuthError(data.error || data.message || "The email could not be confirmed. Please try again.");
       }
     } catch { setAuthError("Cannot reach the server. Check your internet connection and try again."); }
@@ -1156,7 +1194,16 @@ function App() {
       else {
         if (data.code === "GOOGLE_SIGN_IN") return showGoogleSignIn();
         if (data.code === "PASSWORD_PAUSED") return triggerLockout(data.retryAfter);
-        if (data.retryAfter) { setLoginOtpSent(data.usable !== false); setLoginOtpCooldown(data.retryAfter); }
+        if (data.retryAfter) {
+          setLoginOtpSent(data.usable !== false);
+          setLoginOtpCooldown(data.retryAfter);
+          setWaitingForCode(data.usable===false ? username.trim().toLowerCase() : "");
+          if (data.usable===false) {
+            setLoginReference(""); setLoginOtp("");
+            setAuthError(guestLanguage==="te"?"కొత్త కోడ్ కోసం టైమర్ ముగిసే వరకు వేచి ఉండండి.":"Wait for the timer, then request a new code.");
+            return;
+          }
+        }
         setAuthError(data.error || data.message || "Invalid credentials or OTP code.");
       }
     } catch { setAuthError("Unable to connect to the Subhams server. Check your internet."); }
@@ -1164,6 +1211,7 @@ function App() {
   };
 
   const handleGoogleSuccess = async (cred) => {
+    if(authBusy || loginOtpBusy || loginOtpSent) return;
     setSessionMsg(""); setAuthError(""); setAuthSuccess(""); setAuthBusy(true);
     try {
       const res = await fetch(`${API}/auth/google-login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: cred.credential, deviceId: deviceIdRef.current }) });
@@ -1185,7 +1233,7 @@ function App() {
     if (password.length < 6) return setAuthError("Password must be at least 6 characters.");
     setAuthBusy(true);
     try {
-      const res = await fetch(`${API}/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), username: username.trim(), password }) });
+      const res = await fetch(`${API}/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), username: username.trim(), password, language:guestLanguage }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) { setOtp(""); setAuthMode("otp"); setAuthSuccess(`📧 6-digit code sent to ${email.trim()}.` + (data.reference ? " Email reference · "+data.reference : "")); }
       else setAuthError(data.error || "Registration failed.");
@@ -1215,7 +1263,7 @@ function App() {
     if (!isValidEmail(email)) return setAuthError("Please enter your valid registered email address.");
     setAuthBusy(true);
     try {
-      const res = await fetch(`${API}/auth/forgot-password`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim() }) });
+      const res = await fetch(`${API}/auth/forgot-password`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), language:guestLanguage }) });
       const data = await res.json().catch(() => ({}));
       if (data.code === "GOOGLE_SIGN_IN") return showGoogleSignIn();
       if (res.ok) { setOtp(""); setNewPassword(""); setAuthMode("reset_otp"); setAuthSuccess(data.message || "Check your email for the latest code."); }
@@ -1245,7 +1293,7 @@ function App() {
 
   const logout = async () => {
     if (!window.confirm("Are you sure you want to log out of this device?")) return;
-    if (pushEnabled) await Promise.race([disablePushNotifications(), new Promise(resolve => setTimeout(resolve, 2000))]);
+    if (pushEnabled || pushStatus==="checking" || pushStatus==="unknown") await Promise.race([disablePushNotifications(true), new Promise(resolve => setTimeout(resolve, 2000))]);
     const rt = refreshTokenRef.current;
     if (rt) fetch(`${API}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: rt }) }).catch(() => {});
     setPushEnabled(false);
@@ -1257,12 +1305,11 @@ function App() {
   // =====================================================================
   const fetchSessions = useCallback(async () => {
     if (!tokenRef.current) return;
-    setAddedToday(null);
     setSessionsLoading(true);
     try {
       const r = await authFetch("/auth/sessions");
       if (r.ok) {
-        setAddedToday(r.data.addedToday ?? null);
+        setSessionLimit(r.data.sessionLimit || 2);
         setSessions(Array.isArray(r.data.sessions) ? r.data.sessions : []);
         setBlockedDevices(Array.isArray(r.data.blockedDevices) ? r.data.blockedDevices : []);
         const provider = r.data.authProvider || "email";
@@ -1276,7 +1323,7 @@ function App() {
   const startSecurityAction = async (action, sessionId = null, deviceName = "") => {
     setSecurityBusy(true);
     try {
-      const r = await authFetch("/auth/security/otp-request", { method: "POST", body: JSON.stringify(sessionId ? { action, sessionId } : { action }) });
+      const r = await authFetch("/auth/security/otp-request", { method: "POST", body: JSON.stringify({action,sessionId,language}) });
       if (r.ok) {
         setSecurityChallenge({ action, sessionId, deviceName, reference:r.data.reference, maskedEmail: r.data.maskedEmail || userProfile.email });
         setSecurityOtp(""); setSecurityCooldown(r.data.retryAfter || 60);
@@ -1363,7 +1410,7 @@ function App() {
 
     setIsProcessingPush(true);
     try {
-      const permission = await Notification.requestPermission();
+      const permission = Notification.permission==="default" ? await Notification.requestPermission() : Notification.permission;
       if (permission !== "granted") {
         setIsProcessingPush(false);
         return showToast(
@@ -1390,6 +1437,7 @@ function App() {
       });
 
       if (r.ok) {
+        rememberAlerts(userProfile.id,true);
         setPushEnabled(true);
         showToast(
           langRef.current === "te"
@@ -1909,7 +1957,7 @@ function App() {
   };
 
 
-  if (isAdminView) return (
+  if (isAdminView && token && userProfile.is_admin === true) return (
     <div className={animationsEnabled ? "app-shell admin-view" : "app-shell admin-view no-anim"} data-perf={performanceTier} data-appearance={activeAppearance}>
       <AdminCommandCenter token={token} onBack={() => setIsAdminView(false)} />
     </div>
@@ -1977,10 +2025,6 @@ function App() {
             </div>
             <p style={{ margin: "0 0 18px 0", fontSize: "12px", fontWeight: "800", color: "#64748b", letterSpacing: "1px" }}>{t("personalMoneyManagementSystem").toUpperCase()}</p>
 
-            {authMode === "login" && !loginOtpSent && <button type="button" className="explore-link" aria-controls="explore-guide" aria-expanded={showLoginGuide}
-              onClick={()=>{setShowLoginGuide(true);requestAnimationFrame(()=>document.getElementById("explore-guide")?.scrollIntoView?.({block:"start"}));}}>
-              <span>{guestLanguage==="te" ? "PMMS చూడండి" : "Explore PMMS"}<small>{guestLanguage==="te" ? "ఖర్చులు · రసీదులు · విశ్లేషణ" : "Track spending · Receipts · Insights"}</small></span><ArrowRight size={20}/>
-            </button>}
             {((authMode === "login" && !loginOtpSent) || authMode === "register") && (
               <div style={{ display: "flex", background: "#f1f5f9", padding: "4px", borderRadius: "14px", marginBottom: "18px", border: "1px solid #e2e8f0" }}>
                 <button type="button" onClick={() => switchAuthMode("login")} style={{ flex: 1, padding: "10px", borderRadius: "10px", border: "none", fontSize: "14px", fontWeight: "800", cursor: "pointer", background: authMode === "login" ? "#0f172a" : "transparent", color: authMode === "login" ? "#fff" : "#64748b" }}>{t("signIn")}</button>
@@ -1994,12 +2038,11 @@ function App() {
 
             {authMode === "login" && (
               <form onSubmit={(e) => { if (loginOtpSent) login(e); else { e.preventDefault(); handleSendLoginOtp(); } }} style={{ display: "flex", flexDirection: "column", gap: "13px" }}>
-                {!googleOpen && <>
-                <div className="signin-step">
-                  <b>{loginOtpSent ? (guestLanguage==="te" ? "2 / 2 · ఇమెయిల్ కోడ్" : "2 of 2 · Check your email") : (guestLanguage==="te" ? "1 / 2 · మీ వివరాలు" : "1 of 2 · Sign in with email")}</b>
-                  {loginOtpSent ? (guestLanguage==="te" ? "15 నిమిషాల్లో 3 కోడ్‌లు. తాజా కోడ్‌కు 5 నిమిషాలు, 3 ప్రయత్నాలు." : "Up to 3 emails in 15 minutes. The newest code lasts 5 minutes and allows 3 tries.") :
-                  (guestLanguage==="te" ? "వివరాలు సరైనప్పుడే కోడ్ పంపుతాము. 5 పొరపాట్ల తర్వాత 5 నిమిషాలు ఆగాలి." : "Enter your username or email and password. Tap Continue to get a 6-digit email code. Five wrong attempts pause sign-in for 5 minutes.")}
-                </div>
+                {loginOtpSent && <div className="signin-step">
+                  <b>{guestLanguage==="te"?"ఇమెయిల్ కోడ్ నమోదు చేయండి":"Enter your email code"}</b>
+                  {guestLanguage==="te"?"తాజా కోడ్ 5 నిమిషాలు చెల్లుతుంది. 3 ప్రయత్నాలు.":"Use the latest code within 5 minutes. You have 3 tries."}
+                </div>}
+                {!loginOtpSent && <p className="login-hint">{guestLanguage==="te"?"కొనసాగిస్తే మీ ఇమెయిల్‌కు కోడ్ వస్తుంది.":"Continue to receive a code by email."}</p>}
                 <LoginIdentifier te={guestLanguage==="te"} className="input-field" aria-label={t("usernameOrEmail")} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={t("usernameOrEmail")} value={username} onChange={(e) => { setUsername(e.target.value); setSessionMsg(""); setLoginOtp(""); setLoginOtpSent(false); setLoginReference(""); setAuthError(""); setAuthSuccess(""); }} disabled={lockoutTimer > 0 || authBusy || loginOtpBusy} />
                 {loginOtpSent && <button type="button" className="edit-login-details" disabled={authBusy || loginOtpBusy} onClick={()=>{setLoginOtpSent(false);setLoginOtp("");setLoginReference("");setAuthSuccess("");setAuthError("");setShowPassword(false);}}>{guestLanguage==="te"?"వివరాలు మార్చండి":"Edit sign-in details"}</button>}
                 <div hidden={loginOtpSent} style={{ position: "relative" }}>
@@ -2007,24 +2050,26 @@ function App() {
                   <button type="button" aria-label="Toggle password visibility" onClick={() => setShowPassword(!showPassword)} style={{ position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", cursor: "pointer", color: "#64748b", padding: "8px" }}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                 </div>
                 {!loginOtpSent ? (
-                  <button type="submit" disabled={lockoutTimer > 0 || loginOtpBusy || authBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || loginOtpBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{loginOtpBusy ? t("loginChecking") : `${t("continue")} →`}</button>
+                  <button type="submit" disabled={loginWait || lockoutTimer > 0 || loginOtpBusy || authBusy} style={{ padding: "14px", minHeight: "48px", background: loginWait || lockoutTimer > 0 || loginOtpBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{loginWait ? (guestLanguage==="te"?"మళ్లీ ప్రయత్నించండి · ":"Try again in ")+resendClock : loginOtpBusy ? t("loginChecking") : `${t("continue")} →`}</button>
                 ) : (
                   <div className="fade-up login-otp-step">
+                    {loginOtpCooldown>60 && <small className="login-hint">{guestLanguage==="te"?"మూడు కోడ్‌ల తర్వాత ప్రతి 5 నిమిషాలకు ఒక కోడ్.":"After 3 emails, you can request one code every 5 minutes."}</small>}
                     {loginReference && <div className="mail-reference">
                       <b>{guestLanguage==="te"?"ఇమెయిల్ గుర్తు":"Email reference"} · {loginReference}</b>
                       <span>{guestLanguage==="te"?"ఈ గుర్తు ఉన్న కొత్త ఇమెయిల్ కోసం స్పామ్ కూడా చూడండి.":"Find this reference in the latest subject. Check Spam and All Mail too."}</span>
                     </div>}
                     <OtpField te={guestLanguage==="te"} placeholder={t("sixDigitEmailOtp")} value={loginOtp} onValue={code=>{setLoginOtp(code);setAuthError("");}} disabled={lockoutTimer>0 || authBusy || loginOtpBusy}/>
-                    <button type="button" onClick={handleSendLoginOtp} disabled={lockoutTimer > 0 || loginOtpBusy || authBusy || loginOtpCooldown > 0} style={{ padding: "11px", minHeight: "42px", borderRadius: "12px", border: "1px solid #cbd5e1", fontWeight: "800", fontSize: "13px", cursor: "pointer", background: loginOtpCooldown > 0 ? "#e2e8f0" : "#fff", color: loginOtpCooldown > 0 ? "#64748b" : "#2563eb" }}>{loginOtpBusy ? t("sending") : loginOtpCooldown > 0 ? `${t("resend")} · ${Math.floor(loginOtpCooldown/60)}:${String(loginOtpCooldown%60).padStart(2,"0")}` : `${t("resend")} OTP`}</button>
+                    <button type="button" onClick={handleSendLoginOtp} disabled={lockoutTimer > 0 || loginOtpBusy || authBusy || loginOtpCooldown > 0} style={{ padding: "11px", minHeight: "42px", borderRadius: "12px", border: "1px solid #cbd5e1", fontWeight: "800", fontSize: "13px", cursor: "pointer", background: loginOtpCooldown > 0 ? "#e2e8f0" : "#fff", color: loginOtpCooldown > 0 ? "#64748b" : "#2563eb" }}>{loginOtpBusy ? t("sending") : loginOtpCooldown > 0 ? `${t("resend")} · ${resendClock}` : `${t("resend")} OTP`}</button>
                     <button type="submit" disabled={lockoutTimer > 0 || authBusy || loginOtpBusy} style={{ padding: "14px", minHeight: "48px", background: lockoutTimer > 0 || authBusy ? "#94a3b8" : "linear-gradient(135deg,#2563eb,#4f46e5)", color: "white", border: "none", borderRadius: "14px", fontSize: "16px", fontWeight: "800", cursor: "pointer" }}>{authBusy ? t("verifying") : t("verifySignIn")}</button>
                   </div>
                 )}
                 <div style={{ textAlign: "right" }}><span style={{ fontSize: "13px", color: "#2563eb", cursor: "pointer", fontWeight: "700" }} onClick={() => switchAuthMode("forgot")}>{t("forgotPassword")}</span></div>
-                </>}
-                <button type="button" className="legacy-google" aria-expanded={googleOpen} onClick={()=>{setGoogleOpen(!googleOpen);setSessionMsg("");setAuthError("");setAuthSuccess("");}}>
-                  {googleOpen ? (guestLanguage==="te" ? "ఇమెయిల్‌తో లాగిన్" : "Use email and password instead") : (guestLanguage==="te" ? "ఇప్పటికే Google ఖాతాతో వాడుతున్నారా?" : "Google Sign-In for existing accounts")}
-                </button>
-                {googleOpen && <GoogleOAuthProvider clientId="1081590793376-aiqb1qa5ft0mgn88c110p2ueg1auglcs.apps.googleusercontent.com"><GoogleLogin onSuccess={handleGoogleSuccess} onError={()=>setAuthError("Google sign-in was cancelled or failed.")}/></GoogleOAuthProvider>}
+                {!loginOtpSent && <div className="direct-google">
+                  <span>{guestLanguage==="te"?"లేదా · ఇప్పటికే Googleతో నమోదు చేసుకున్నారా?":"Or use your existing Google account"}</span>
+                  {googleUnavailable ? <small>{guestLanguage==="te"?"Google అందుబాటులో లేదు. మళ్లీ లోడ్ చేయండి.":"Google sign-in unavailable. Check your connection and reload."}</small> :
+                  <GoogleOAuthProvider clientId="1081590793376-aiqb1qa5ft0mgn88c110p2ueg1auglcs.apps.googleusercontent.com" onScriptLoadError={()=>setGoogleUnavailable(true)}><GoogleLogin shape="pill" width="230" onSuccess={handleGoogleSuccess} onError={()=>setAuthError("Google sign-in was cancelled or failed.")}/></GoogleOAuthProvider>}
+                </div>}
+                {!loginOtpSent && <VideoStories demo language={guestLanguage}/>}
                 <div style={{ textAlign: "center", marginTop: "4px", fontSize: "11.5px", color: "#64748b" }}>{t("byContinuing")} <a href="https://subhamsnetworks.in/legal" target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", textDecoration: "none", fontWeight: "700" }}>{t("privacyPolicyTerms")}</a></div>
               </form>
             )}
@@ -2098,7 +2143,7 @@ function App() {
       )}
       {preview && <ReceiptPreview key={[activeAppearance, hideBalance, language].join("-")} transaction={preview}
         {...{t, language, hideBalance, downloadSingleReceiptJpg, exportStatement, showToast, trackPmFeature}} onClose={() => setPreview(null)}/>}
-      {exportingFormat && !preview && <div className="export-progress" role="status">{language === "te" ? "JPG సిద్ధమవుతోంది…" : "Preparing JPG…"}</div>}
+      {exportingFormat && !preview && <div className="export-progress" role="status">{exportingFormat==="pdf" ? (language==="te"?"PDF సిద్ధమవుతోంది…":"Preparing PDF…") : language === "te" ? "JPG సిద్ధమవుతోంది…" : "Preparing JPG…"}</div>}
       <div className="liquid-bg" aria-hidden="true" />
 
       {expiryWarning && <div style={{ position: "fixed", top: 0, left: 0, width: "100%", background: "#ef4444", color: "white", textAlign: "center", padding: "10px", fontSize: "13px", fontWeight: "bold", zIndex: 99999 }}>{expiryWarning}</div>}
@@ -2360,7 +2405,7 @@ function App() {
             </button>
             <button
               disabled={isProcessingPush}
-              onClick={disablePushNotifications}
+              onClick={()=>disablePushNotifications()}
               style={{
                 flex: 1,
                 padding: "10px",
@@ -2431,8 +2476,9 @@ function App() {
                 <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
                   <section className="mail-guide">
                     <h3><Shield size={17}/>{language === "te" ? "మీ ఖాతాను రక్షించుకోండి" : "Protect your account"}</h3>
-                    {addedToday !== null && <strong>{language==="te" ? "ఈ రోజు కొత్త పరికరాలు" : "New devices today"} · {addedToday} / 2</strong>}
-                    <SettingHelp summary={language==="te" ? "రోజుకు రెండు కొత్త పరికరాలు. తెలియని వాటిని బ్లాక్ చేయండి." : "Two new devices per day. Block unfamiliar sessions."}><p>{language==="te" ? "రోజుకు రెండు కొత్త పరికరాలు. అర్ధరాత్రి (IST) పరిమితి రీసెట్ అవుతుంది. ఇతర పరికరాలను ఎప్పుడైనా తొలగించవచ్చు లేదా బ్లాక్ చేయవచ్చు." : "Add up to 2 new browsers or devices per account each day. This resets at midnight IST. You can still remove or block other sessions."}</p>
+                    <SettingHelp summary={language==="te" ? "రెండు పరికరాల్లో ఒకేసారి లాగిన్ అవ్వచ్చు." : "Stay signed in on two devices at once."}>
+                    <p>{language==="te" ? "మూడో పరికరంలో లాగిన్ అయితే ఎక్కువ కాలంగా వాడని పరికరం నుంచి లాగౌట్ అవుతారు. వేర్వేరు బ్రౌజర్లు, పోర్టులు విడిగా లెక్కిస్తాం." : "Signing in on a third device signs out the least recently used one. Different browsers, site addresses and ports count separately. Removing a device frees its place immediately."}</p>
+                    <p>{language==="te" ? "లాగిన్ కోసం మొదటి మూడు కోడ్‌ల మధ్య 1 నిమిషం, ఆ తర్వాత 5 నిమిషాలు వేచి ఉండండి." : "Login codes are one minute apart for the first three emails, then five minutes apart. After 15 minutes without a send, the shorter wait returns."}</p>
                     <p>{language === "te" ? "తెలియని లాగిన్ కనిపిస్తే PMMS నేరుగా తెరిచి పరికరాన్ని బ్లాక్ చేయండి. మీ పాస్‌వర్డ్ మార్చండి. Google ఖాతా అయితే Googleలో భద్రతను తనిఖీ చేయండి." : "If a login looks unfamiliar, open PMMS directly and block that device. Change your password or review your Google account security if you sign in with Google."}</p>
                     <p>{language === "te" ? "లాగౌట్ ఒక సెషన్‌ను ముగిస్తుంది. బ్లాక్ చేస్తే ఆ పరికరం మళ్లీ లాగిన్ అవ్వకుండా ఆపుతుంది. తాజా కోడ్ మాత్రమే వాడండి. 5 నిమిషాల్లో 3 ప్రయత్నాలు. కోడ్‌ల మధ్య 60 సెకన్లు. పరికర మార్పులకు 15 నిమిషాల్లో గరిష్ఠంగా 3 ఇమెయిళ్లు." : "Remove ends a session. Block also stops that device ID from signing in again. Use the latest code for the selected action. Each code lasts 5 minutes and allows 3 tries. Device changes share a limit of 3 emails in 15 minutes, at least 60 seconds apart."}</p></SettingHelp>
                   </section>
@@ -2459,7 +2505,7 @@ function App() {
 
                   <div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                      <h3 style={{ margin: 0, fontSize: "14px" }}>Signed-in Devices ({sessions.length})</h3>
+                      <h3 style={{ margin: 0, fontSize: "14px" }}>{language==="te"?"లాగిన్ అయిన పరికరాలు":"Signed-in Devices"} ({sessionsLoading?"…":sessions.length} / {sessionLimit})</h3>
                       <button onClick={fetchSessions} disabled={sessionsLoading} style={{ background: "var(--tint)", color: "var(--ink)", border: "none", borderRadius: "8px", padding: "6px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px" }}><RefreshCw size={13} className={sessionsLoading ? "spin-icon" : ""} /> Refresh</button>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>

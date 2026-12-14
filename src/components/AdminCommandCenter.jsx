@@ -168,8 +168,10 @@ export default function AdminCommandCenter({ token, onBack }) {
 
   const totalPerfReports = (stats.features?.perfSmooth || 0) + (stats.features?.perfLite || 0);
 
+  const isSelf = email => usersList.some(u=>u.is_self && u.email?.trim().toLowerCase()===email.trim().toLowerCase());
   // Security Actions
   const handleForceLogout = async (u) => {
+    if (u.is_self) return;
     if (!window.confirm(`Log out all ${u.active_devices} active device(s) for ${u.email}?`)) return;
     setLoading(true);
     try {
@@ -195,6 +197,7 @@ export default function AdminCommandCenter({ token, onBack }) {
   const handleBlockOrRemove = async (email, removeAccount = false, presetReason = "") => {
     const clean = String(email || "").trim().toLowerCase();
     if (!clean) return flash("Enter a valid email address.", "error");
+    if (isSelf(clean)) return flash("Your admin account is protected.", "error");
 
     const reason =
       presetReason ||
@@ -313,7 +316,7 @@ export default function AdminCommandCenter({ token, onBack }) {
       });
       const data = await res.json();
       if (res.ok) {
-        flash(`Broadcast sent to ${data.reach} active device(s).`);
+        flash(`Push service accepted ${data.reach} of ${data.totalTargets} devices.`,data.reach===data.totalTargets?"success":"error");
         setBroadcastTitleEn("");
         setBroadcastBodyEn("");
         setBroadcastTitleTe("");
@@ -549,7 +552,7 @@ export default function AdminCommandCenter({ token, onBack }) {
               <p style={{color:"var(--muted)",fontSize:13,lineHeight:1.5}}>JPG totals combine saves and shares. Earlier versions counted attempts. A dash means the server did not report this metric. Sessions can include multiple devices per user.</p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(135px,1fr))", gap: "10px" }}>
                 {[
-                  { label: "JPG Statements", val: stats.features?.jpgStatements ?? "—", color: "#059669" },
+                  { label: "Statements", val: stats.features?.jpgStatements ?? "—", color: "#059669" },
                   { label: "Single Receipts", val: stats.features?.jpgReceipts ?? "—", color: "#2563eb" },
                   { label: "Interest Calc", val: stats.features?.calculations ?? "—", color: "#d97706" },
                   { label: "Voice entries", val: stats.entryMethods?.voiceTotal ?? "—", color: "var(--accent)" },
@@ -736,6 +739,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                       </td>
                       <td style={{ padding: "10px", textAlign: "right", whiteSpace: "nowrap" }}>
                         <div style={{ display: "inline-flex", gap: "6px" }}>
+                          {u.is_self ? <strong style={{color:"var(--accent)"}}>Your admin account · Protected</strong> : <>
                           {u.active_devices > 0 && (
                             <button
                               disabled={loading}
@@ -773,6 +777,7 @@ export default function AdminCommandCenter({ token, onBack }) {
                               </button>
                             </>
                           )}
+                          </>}
                         </div>
                       </td>
                     </tr>
@@ -808,11 +813,11 @@ export default function AdminCommandCenter({ token, onBack }) {
                 style={{ flex: 2, minWidth: "180px", padding: "10px 12px", borderRadius: "9px", border: "1px solid var(--edge)", fontSize: "13px" }}
               />
               <button
-                disabled={loading || !manualBlockEmail.trim()}
+                disabled={loading || !manualBlockEmail.trim() || isSelf(manualBlockEmail)}
                 onClick={() => handleBlockOrRemove(manualBlockEmail, false, manualBlockReason || "Blocked by admin")}
                 style={{ padding: "10px 16px", background: "#dc2626", color: "#fff", border: "none", borderRadius: "9px", fontWeight: 800, fontSize: "13px", cursor: "pointer" }}
               >
-                Block Email
+                {isSelf(manualBlockEmail) ? "Admin protected" : "Block Email"}
               </button>
             </div>
 

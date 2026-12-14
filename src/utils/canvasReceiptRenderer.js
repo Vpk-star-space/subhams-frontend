@@ -593,7 +593,7 @@ export const deliverJpgBlob = async ({
       typeof navigator.share !== "function" ||
       typeof navigator.canShare !== "function"
     ) return "unsupported";
-    const file = new File([blob], fileName, { type: "image/jpeg" });
+    const file = new File([blob], fileName, { type: blob.type || "image/jpeg" });
     try {
       if (!navigator.canShare({ files: [file] })) return "unsupported";
       await navigator.share({ files: [file], title: shareTitle });

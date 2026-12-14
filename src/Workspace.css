@@ -455,8 +455,8 @@
 .mail-guide p,.otp-attempts {font-size:13px;color:var(--muted);line-height:1.6;margin:9px 0 0}
 .mail-guide button {background:var(--surface);color:var(--accent);border:1px solid var(--edge);padding:10px 14px;border-radius:12px;font-weight:700;margin-top:12px;cursor:pointer}
 .otp-attempts {margin-bottom:8px;color:var(--ink)}
-.quick-sheet-header button:last-child {scale:1.02}
-.entry-back {display:none}
+.quick-sheet .quick-sheet-header > button:last-child {display:flex;align-items:center;justify-content:center;gap:6px;width:auto;min-width:94px;height:46px;padding:0 14px;border-radius:15px;background:var(--tint);color:var(--accent)}
+.quick-sheet .entry-back {display:inline;font-size:16px;font-weight:700}
 @media(min-width:769px) {
   .summary-column {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:18px}
   .summary-column>* {grid-column:1}
@@ -701,15 +701,15 @@
 .lesson-viewer header,.lesson-viewer footer,.story-progress {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .lesson-viewer header {margin:16px 0}
 .lesson-viewer header small {letter-spacing:.1em;color:#acccff}
-.app-shell .lesson-viewer h2 {margin:4px 0;font-size:20px;color:white!important}
+:is(.app-shell,.signin-card) .lesson-viewer h2 {margin:4px 0;font-size:20px;color:white!important}
 .story-progress {gap:4px}
 .story-progress i {height:4px;border-radius:8px;flex:1;overflow:hidden;background:#ffffff35}
 .story-progress span {display:block;width:100%;height:100%;background:#95e9ff;transform-origin:left}
 .lesson-viewer video {display:block;width:100%;max-height:58dvh;aspect-ratio:16/9;background:#101d37;border-radius:14px}
-.app-shell .lesson-viewer .story-body p {font-size:15px;line-height:1.55;margin:15px 0;color:#deecff!important}
-.app-shell .lesson-viewer button {background:#ffffff19;color:white;border:1px solid #ffffff25;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;cursor:pointer;min-height:44px}
+:is(.app-shell,.signin-card) .lesson-viewer .story-body p {font-size:15px;line-height:1.55;margin:15px 0;color:#deecff!important}
+:is(.app-shell,.signin-card) .lesson-viewer button {background:#ffffff19;color:white;border:1px solid #ffffff25;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;cursor:pointer;min-height:44px}
 .lesson-viewer footer button {flex:1;font-weight:700}
-.app-shell .lesson-viewer footer button:last-child {background:#d4edff;color:#19356e}
+:is(.app-shell,.signin-card) .lesson-viewer footer button:last-child {background:#d4edff;color:#19356e}
 .lesson-viewer button:disabled {opacity:.45}
 @media(max-width:600px){
  .lesson-viewer {width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:calc(16px + env(safe-area-inset-top)) 14px calc(22px + env(safe-area-inset-bottom))}
@@ -784,3 +784,24 @@
   .signin-card .otp-control input::placeholder {font-size:12px}
 }
 .edit-login-details {align-self:flex-start;color:#164aab;background:none;border:none;cursor:pointer;padding:5px;font-weight:650}
+
+.signin-card .login-hint {font-size:13px;color:#445573;text-align:left;margin:0}
+.direct-google {display:grid;justify-items:center;gap:10px;color:#465573;font-size:13px}
+.direct-google>span {width:100%;display:flex;align-items:center;gap:8px}
+.direct-google>span::before,.direct-google>span::after {content:"";height:1px;flex:1;background:#cbd5e1}
+.signin-card .login-demo {display:flex;align-items:center;justify-content:center;gap:8px;background:#e6efff;color:#194ba9;padding:12px;border:none;border-radius:14px;cursor:pointer;font-weight:700}
+.signin-card .lesson-viewer {text-align:left}
+.sample-guide {display:block;margin-top:14px;color:#8aeed8}
+.tap-guide {display:inline-block}
+@media(prefers-reduced-motion:no-preference){.tap-guide {animation:guide-point 1.3s ease-in-out 5}}
+@keyframes guide-point {50% {transform:translateX(4px) scale(.91)}}
+.video-stories {gap:9px;margin:4px 0 10px}
+.video-stories button {flex-basis:60px;text-align:center}
+.video-stories .tutorial-frame {margin:auto;width:54px;aspect-ratio:1;border-radius:50%;padding:2px;box-sizing:border-box;background:linear-gradient(145deg,#20d0af,#6275fc)}
+.tutorial-frame img {border-radius:50%;object-position:center}
+.tutorial-frame svg {inset:50% auto auto 50%;transform:translate(-50%,-50%);padding:5px}
+.video-stories strong {padding-top:2px;font-size:10.5px}
+
+.statement-pages {display:flex;align-items:center;justify-content:space-between;gap:6px;color:inherit;font-size:13px;padding:8px 0}
+.statement-pages button {border:0;border-radius:12px;padding:10px;color:#18499b;background:#eaf2ff}
+.statement-pages button:disabled {opacity:.5}

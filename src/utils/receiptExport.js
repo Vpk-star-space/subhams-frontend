@@ -158,16 +158,16 @@ export const createReceiptExporter = (context) => {
         <div style="color:#0f172a;font-size:13px;font-weight:800;overflow-wrap:anywhere;">${duplicateTitle ? `${categoryMarkHtml(category, 14)} ${escapeHtml(translateCategory(language, category))}` : escapeHtml(title || translate(language, "other"))}</div>
         ${remark}
       </td>
-      <td style="padding:12px 10px;">${duplicateTitle ? "" : `<span style="display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:#334155;font-size:11px;font-weight:800;white-space:nowrap;">${categoryMarkHtml(category, 14)}${escapeHtml(translateCategory(language, category))}</span>`}${paymentInfo ? `<div style="display:flex;align-items:center;gap:4px;margin-top:5px;color:#475569;font-size:10px;font-weight:800;">${paymentMarkHtml(paymentInfo, 17)}${escapeHtml(paymentInfo.label)}</div>` : ""}</td>
+      <td style="padding:12px 10px;">${duplicateTitle ? "" : `<span style="display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:#334155;font-size:11px;font-weight:800;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box;">${categoryMarkHtml(category, 14)}${escapeHtml(translateCategory(language, category))}</span>`}${paymentInfo ? `<div style="display:flex;align-items:center;gap:4px;margin-top:5px;color:#475569;font-size:10px;font-weight:800;">${paymentMarkHtml(paymentInfo, 17)}${escapeHtml(paymentInfo.label)}</div>` : ""}</td>
       <td style="padding:12px 10px;"><span style="display:inline-block;padding:5px 9px;border-radius:999px;background:${accent};color:#fff;font-size:10px;font-weight:900;white-space:nowrap;">${escapeHtml(translate(language, status))}</span></td>
-      <td style="padding:12px 10px;border-radius:0 14px 14px 0;color:${accent};font-size:14px;font-weight:900;text-align:right;white-space:nowrap;">${hideBalance ? "₹••••" : `₹${Number(transaction.amount).toLocaleString("en-IN")}`}</td>
+      <td style="padding:12px 10px;border-radius:0 14px 14px 0;color:${accent};font-size:13px;font-weight:900;text-align:right;overflow-wrap:anywhere;">${hideBalance ? "₹••••" : `₹${Number(transaction.amount).toLocaleString("en-IN")}`}</td>
     </tr>`;
   }).join("");
 
   const exportStatement = async (action = "download") => {
     const sourceList = exportScope === "all" ? allTransactions : transactions;
     if (sourceList.length === 0) return showToast(translate(language, "noTransactionsToExport"), "error");
-    if (!beginExport("jpg")) return;
+    if (!beginExport("pdf")) return;
 
 
     let reportDiv;
@@ -186,13 +186,23 @@ export const createReceiptExporter = (context) => {
       ? `${formatTransactionDate(rangeStart)}${rangeEnd && rangeEnd !== rangeStart ? ` — ${formatTransactionDate(rangeEnd)}` : ""}`
       : "—";
     const scopeLabel = translate(language, exportScope === "all" ? "allRecords" : "filteredRecords");
+    const { PDFDocument, PageSizes } = await import("pdf-lib");
+    const pdf = await PDFDocument.create();
+    const [width,height] = PageSizes.A4;
     reportDiv = document.createElement("div");
+    reportDiv.setAttribute("aria-hidden","true");
     reportDiv.style.cssText =
       "position:absolute;left:-10000px;top:0;width:900px;padding:28px;background:#f8fafc;font-family:'Segoe UI','Noto Sans Telugu','Gautami',sans-serif;color:#0f172a;box-sizing:border-box;";
+    document.body.appendChild(reportDiv);
+    const previews = [];
+    // Keep the DOM and backing canvas bounded even for years of transactions.
+    for (let offset=0;offset<sourceList.length;) {
+    const batch=sourceList.slice(offset,offset+18);
     reportDiv.innerHTML = `
       <div style="padding:28px;border:1px solid #d8dee8;border-radius:4px;background:#fff;box-shadow:0 5px 18px rgba(15,23,42,.08);">
           ${buildStatementHeaderHtml(scopeLabel, dateRange, rInc, rExp, rPend, rBal)}
-          <table style="width:100%;border-collapse:separate;border-spacing:0 9px;text-align:left;font-size:13px;">
+          <table style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0 9px;text-align:left;font-size:13px;">
+            <colgroup><col style="width:17%"><col style="width:32%"><col style="width:21%"><col style="width:13%"><col style="width:17%"></colgroup>
             <thead><tr style="color:#64748b;font-size:11px;text-transform:uppercase;">
               <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "date"))}</th>
               <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "titleAndNote"))}</th>
@@ -200,25 +210,38 @@ export const createReceiptExporter = (context) => {
               <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);">${escapeHtml(translate(language, "status"))}</th>
               <th style="padding:0 10px 8px;border-bottom:1px solid rgba(148,163,184,.3);text-align:right;">${escapeHtml(translate(language, "amount"))}</th>
             </tr></thead>
-            <tbody>${buildRowsHtml(sourceList)}</tbody>
+            <tbody>${buildRowsHtml(batch)}</tbody>
           </table>
       </div>
       <div style="padding-top:10px;color:#64748b;font-size:10.5px;text-align:center;">${escapeHtml(translate(language, "manualEntryDisclaimer"))}</div>`;
 
-    document.body.appendChild(reportDiv);
+      await waitForReceiptPaint(reportDiv);
+      const body=reportDiv.querySelector("tbody");
+      while(body.rows.length>1 && reportDiv.scrollHeight>1230) body.deleteRow(-1);
+      offset+=body.rows.length;
       const canvas = await renderJpeg(reportDiv);
-      const blob = await canvasToJpegBlob(canvas, 0.94);
-      const fileName = `Subhams_${exportScope === "all" ? "All_Records" : "Filtered"}_${toISTDateKey()}.jpg`;
+      const pageImage = await canvasToJpegBlob(canvas, .91);
+      canvas.width=canvas.height=0;
+      if (action==="preview") previews.push(pageImage);
+      const jpg=await pdf.embedJpg(await pageImage.arrayBuffer());
+      const page=pdf.addPage([width,height]);
+      const fitted=jpg.scaleToFit(width-24,height-40);
+      page.drawImage(jpg,{x:(width-fitted.width)/2,y:height-12-fitted.height,...fitted});
+    }
+    const pages=pdf.getPages();
+    pages.forEach((page,i)=>page.drawText("Subhams PMMS    /    "+(i+1)+" of "+pages.length,{x:28,y:16,size:9}));
+    const blob = new Blob([await pdf.save()],{type:"application/pdf"});
+      const fileName = `Subhams_${exportScope === "all" ? "All_Records" : "Filtered"}_${toISTDateKey()}.pdf`;
       const { deliverJpgBlob } = await import("./canvasReceiptRenderer");
-      if (action === "preview") return {blob,fileName,shareTitle:"Subhams Statement"};
+      if (action === "preview") return {blob,fileName,previews,shareTitle:"Subhams Statement"};
       const result = await deliverJpgBlob({ blob, fileName, action, shareTitle: "Subhams Statement" });
-      if (["shared", "downloaded"].includes(result)) trackPmFeature?.("jpg_report_downloaded");
+      if (["shared", "downloaded"].includes(result)) trackPmFeature?.("pdf_report_downloaded");
       if (result === "shared") showToast(translate(language, "statementShared"), "success");
       else if (result === "downloaded") showToast(translate(language, "statementSaved"), "success");
       else if (result === "unsupported") showToast(translate(language, "shareUnavailable"), "info");
     } catch (error) {
-      console.error("Could not generate statement JPG.", error);
-      showToast("Could not generate JPG image.", "error");
+      console.error("Could not generate statement PDF.", error);
+      showToast("Could not generate PDF statement.", "error");
     } finally {
       reportDiv?.remove();
       endExport();

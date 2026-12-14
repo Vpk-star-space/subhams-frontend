@@ -441,7 +441,7 @@ test("Google recovery returns to Google without asking for a reset code",async()
   fireEvent.change(screen.getByPlaceholderText("Registered Email Address"),{target:{value:"google@example.com"}});
   fireEvent.click(screen.getByRole("button",{name:"Send Reset Code"}));
   expect(await screen.findByText(/registered with Google/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button",{name:"Use email and password instead"}));
+  expect(screen.getByText("Or use your existing Google account")).toBeInTheDocument();
   expect(screen.getByPlaceholderText("Username or Email")).toBeEnabled();
 });
 
@@ -499,4 +499,36 @@ test("first accepted login displays the matching email reference without resendi
   expect(field).toHaveValue("123456");
   expect(screen.getByRole("button",{name:/Resend/})).toBeDisabled();
   expect(issue).toHaveBeenCalledTimes(1);
+});
+
+test("an exhausted login code shows a timed retry without another email request",async()=>{
+  localStorage.clear();
+  const base=global.fetch;
+  const issue=jest.fn(async()=>({ok:false,status:429,headers:{get:()=>"application/json"},
+    json:async()=>({retryAfter:300,usable:false})}));
+  global.fetch=jest.fn(async url=>url.endsWith("/auth/login-otp")?issue():base(url));
+  render(<App/>);
+  const account=await screen.findByPlaceholderText("Username or Email");
+  fireEvent.change(account,{target:{value:"sample"}});
+  fireEvent.change(screen.getByPlaceholderText("Password"),{target:{value:"fixture"}});
+  fireEvent.click(screen.getByRole("button",{name:/^Continue/}));
+  const wait=await screen.findByRole("button",{name:/Try again in/});
+  expect(wait).toBeDisabled();
+  fireEvent.click(wait);
+  expect(issue).toHaveBeenCalledTimes(1);
+  fireEvent.change(account,{target:{value:"different"}});
+  expect(screen.getByRole("button",{name:/^Continue/})).toBeEnabled();
+});
+
+test("a revoked browser leaves the dashboard when it regains focus without push",async()=>{
+  localStorage.setItem("pmms_welcome_v1","1");
+  const base=global.fetch;
+  global.fetch=jest.fn(async url=>url.endsWith("/auth/session")?
+    {ok:false,status:401,json:async()=>({code:"SESSION_REVOKED"})}:base(url));
+  render(<App/>);
+  await screen.findByText("Showing 3 of 7");
+  fireEvent.focus(window);
+  expect(await screen.findByPlaceholderText("Username or Email")).toBeEnabled();
+  expect(localStorage.getItem("token")).toBeNull();
+  expect(screen.queryByText("Showing 3 of 7")).toBeNull();
 });
